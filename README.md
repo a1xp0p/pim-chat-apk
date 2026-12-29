@@ -1,5 +1,7 @@
 # PIM Chat для Android
 
+Самостоятельный проект **pim-chat-apk**. Текущая версия **0.8.13**. Встроенный WireGuard, личные и групповые чаты, файлы и фото, локальная диктовка и уведомления при выключенном экране. Для совместной работы с компьютером используйте тот же аккаунт в [PIM Desktop](https://github.com/a1xp0p/pim-desktop).
+
 Отдельный клиент для Android 9 и новее, ARM64. Нужен актуальный Android System WebView. Работает с [pim-server](https://github.com/a1xp0p/pim-server) по API /v1. Десктопный профиль не требуется.
 
 ## Вход
@@ -83,9 +85,17 @@ pim-server использует HTTP. Приложение проверяет VP
 
 ## Сборка
 
-В корне репозитория выполните `git submodule update --init --depth 1 vendor/tinyasr`. Модели входят в APK.
+Скопируйте проект вместе с подмодулем tinyASR. Для сборки не требуется каталог PIM Desktop.
 
-На Windows используйте PowerShell 7, Rust с целью aarch64-linux-android, cargo-tauri 2.13.1, JDK 17, платформу Android SDK 36, Build Tools 36 и 37, NDK r27c. Задайте JAVA_HOME, ANDROID_HOME и NDK_HOME. В каталоге mobile выполните
+```powershell
+git clone https://github.com/a1xp0p/pim-chat-apk.git
+Set-Location pim-chat-apk
+git submodule update --init --depth 1 vendor/tinyasr
+```
+
+Для диктовки используются модели en-ru-uk и Silero VAD. Обе входят в APK. При распространении учитывайте [лицензию tinyASR и моделей](https://github.com/dkaraush/tinyasr/blob/39021c5372df3d311c9968583c60331e03ab097b/LICENSE) GPL-3.0-or-later и предоставляйте соответствующие исходники.
+
+На Windows используйте PowerShell 7, Rust с целью aarch64-linux-android, cargo-tauri 2.13.1, JDK 17, платформу Android SDK 36, Build Tools 36 и 37, NDK r27c. Задайте JAVA_HOME, ANDROID_HOME и NDK_HOME. В корне проекта выполните
 
 ```powershell
 ./prepare.ps1
