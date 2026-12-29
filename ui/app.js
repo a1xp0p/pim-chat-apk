@@ -5,7 +5,55 @@ const request = (action, data = {}) => invoke("request", {action, data});
 let internal = false, session = null, current = null, timer;
 const fields = ["ip", "port", "user", "password", "enter"];
 for (const id of fields.slice(0, 3)) $(id).value = localStorage.getItem(id) || $(id).value;
-invoke("version").then(v => document.title = $("version").textContent = v);
+const appVersion = invoke("version").then(v => {
+  document.title = $("version").textContent = v;
+  return v.split(" ")[2];
+});
+
+// Сравниваем числа по порядку, чтобы 0.8.10 была новее 0.8.9.
+function newerVersion(tag, installed) {
+  const parse = v => {
+    if (!/^v?\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(v)) throw Error("version");
+    return v.replace(/^v/,"").split(".").map(Number);
+  };
+  const next = parse(tag), now = parse(installed);
+  for (let i=0; i<3; i++) if (next[i] !== now[i]) return next[i] > now[i];
+  return false;
+}
+
+function updateNotice(text, available=false) {
+  $("updateMessage").textContent = text;
+  $("openReleases").hidden = !available;
+  $("updateNotice").hidden = false;
+}
+
+// Автоматическая проверка не мешает входу. При сбое сети повтор возможен через час.
+let updating = false, reportResult = false;
+async function checkUpdates(manual=false) {
+  if (manual) {
+    reportResult = true;
+    updateNotice("Проверяем обновления…");
+  }
+  if (updating || (!manual && document.hidden)) return;
+  updating = true;
+  try {
+    const installed = await appVersion;
+    const key = "updateCheck." + installed;
+    const remaining = Number(localStorage.getItem(key)) - Date.now();
+    if (!reportResult && remaining > 0 && remaining <= 86400000) return;
+    localStorage.setItem(key,String(Date.now()+3600000));
+    const {tag} = await request("latestRelease");
+    const newer = newerVersion(tag,installed);
+    localStorage.setItem(key,String(Date.now()+86400000));
+    if (newer) updateNotice("Доступна PIM Chat " + tag.replace(/^v/,"") + ". Установлена " + installed + ".",true);
+    else if (reportResult) updateNotice("Установлена PIM Chat " + installed + ". Обновлений нет.");
+  } catch {
+    if (reportResult) updateNotice("Не удалось проверить обновления. Проверьте доступ к GitHub.");
+  } finally { updating = reportResult = false; }
+}
+$("loginUpdate").onclick = $("chatUpdate").onclick = () => checkUpdates(true);
+$("closeUpdate").onclick = () => { $("updateNotice").hidden = true; };
+$("openReleases").onclick = () => request("openReleases").catch(() => updateNotice("Не удалось открыть браузер."));
 
 function error(message = "") {
   $("error").hidden = !message;
@@ -401,7 +449,7 @@ async function sync(s) {
 }
 document.onvisibilitychange = () => {
   if (document.hidden) { hidePassword(); cancelVoice(); }
-  else { delivery(session,"start"); sync(session); }
+  else { delivery(session,"start"); sync(session); checkUpdates(); }
 };
 
 // В памяти интерфейса только имя и одноразовый идентификатор Android.
@@ -551,3 +599,4 @@ document.onkeydown = e => {
   }
 };
 autoLogin();
+checkUpdates();

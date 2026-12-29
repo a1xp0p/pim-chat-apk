@@ -3,12 +3,16 @@ let attempts = [], reads = [], rejectLogin = true, rejectSync = false;
 const sample = ' Пример#A+7"\\🦊 ';
 let exact = false;
 let enabled = false, tested = false;
+let release = "v0.8.13", checks = 0, opened = 0;
+localStorage.removeItem("updateCheck.0.8.14");
 let failAt = "", probes = [];
 let stored=false, attached=false, savedFile=false;
 window.__TAURI__ = {core:{invoke:async (name,args) => {
-  if (name === "version") return "test";
+  if (name === "version") return "PIM Chat 0.8.14 · test";
   const account={user:"alice",ip:"10.0.0.1",port:8940,internal:true};
   switch(args.action){
+    case "latestRelease": checks++; if (!release) throw Error("offline"); return {tag:release};
+    case "openReleases": opened++; return {};
     case "notifications": {
       const {mode,token,cursor} = args.data;
       if (mode === "start") enabled = token === "test" && cursor === 2;
@@ -61,6 +65,23 @@ window.__TAURI__ = {core:{invoke:async (name,args) => {
 window.addEventListener("load",async () => {
   const check = (v,msg) => { if (!v) throw Error(msg); };
   try {
+    await checkUpdates();
+    check(checks===1 && $("updateNotice").hidden,"одна тихая проверка");
+    check(newerVersion("v0.8.10","0.8.9") && newerVersion("v1.0.0","0.9.9"),"сравнение версий");
+    release="v0.8.14";
+    await $("loginUpdate").onclick();
+    check($("updateMessage").textContent.includes("Обновлений нет"),"текущая версия");
+    release="v0.8.15";
+    await $("loginUpdate").onclick();
+    check(!$("openReleases").hidden && !opened && $("updateMessage").textContent.includes("0.8.15"),"только предложение");
+    await $("openReleases").onclick();
+    check(opened===1,"переход вручную");
+    for (const value of ["v0.9.0-beta",""]) {
+      release=value;
+      await $("chatUpdate").onclick();
+      check($("openReleases").hidden && $("updateMessage").textContent.includes("Не удалось"),"ошибка проверки");
+    }
+    $("closeUpdate").click();
     $("ip").value="10.0.0.1";
     $("port").value="8940";
     $("user").value="";

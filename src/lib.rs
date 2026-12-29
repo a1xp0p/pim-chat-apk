@@ -40,6 +40,8 @@ async fn request(
             | "post"
             | "probe"
             | "notifications"
+            | "latestRelease"
+            | "openReleases"
             | "restore"
             | "resumeLogin"
             | "forget"

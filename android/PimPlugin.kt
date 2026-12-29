@@ -28,6 +28,31 @@ import java.util.concurrent.Executors
     Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "alerts")])
 class PimPlugin(private val host: Activity) : Plugin(host) {
     private val worker = Executors.newSingleThreadExecutor()
+    // Недоступный GitHub не должен задерживать вход, обмен сообщениями и VPN.
+    private val updates = Executors.newSingleThreadExecutor()
+
+    @Command
+    fun latestRelease(invoke: Invoke) {
+        updates.execute {
+            try {
+                invoke.resolve(JSObject().apply { put("tag",Releases.latest()) })
+            } catch (_: Exception) {
+                invoke.reject("Не удалось проверить обновления. Проверьте доступ к GitHub.")
+            }
+        }
+    }
+
+    @Command
+    fun openReleases(invoke: Invoke) {
+        host.runOnUiThread {
+            try {
+                // Открываем только страницу проекта. Адрес из ответа API не используем.
+                host.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(
+                    "https://github.com/a1xp0p/pim-chat-apk/releases/latest")))
+                invoke.resolve(JSObject())
+            } catch (_: Exception) { invoke.reject("Не удалось открыть браузер") }
+        }
+    }
     private val vault = LoginVault(host)
     private val files = ChatFiles(host)
     private val audio = VoiceInput()
@@ -226,6 +251,7 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
         audio.stop(true)
         worker.execute { if (!ChatService.enabled) ChatLink.disconnect() }
         worker.shutdown()
+        updates.shutdownNow()
     }
 
     override fun onStop(activity: AppCompatActivity) {
