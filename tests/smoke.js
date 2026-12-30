@@ -4,11 +4,11 @@ const sample = ' Пример#A+7"\\🦊 ';
 let exact = false;
 let enabled = false, tested = false;
 let release = "v0.8.13", checks = 0, opened = 0;
-localStorage.removeItem("updateCheck.1.1.1");
+localStorage.removeItem("updateCheck.1.1.2");
 let failAt = "", probes = [];
 let stored=false, attached=false, savedFile=false;
 window.__TAURI__ = {core:{invoke:async (name,args) => {
-  if (name === "version") return "PIM Chat 1.1.1 · test";
+  if (name === "version") return "PIM Chat 1.1.2 · test";
   const account={user:"alice",ip:"10.0.0.1",port:8940,internal:true};
   switch(args.action){
     case "latestRelease": checks++; if (!release) throw Error("offline"); return {tag:release};
@@ -73,12 +73,12 @@ window.addEventListener("load",async () => {
     await checkUpdates();
     check(checks===1 && $("updateNotice").hidden,"одна тихая проверка");
     check(newerVersion("v0.8.10","0.8.9") && newerVersion("v1.0.0","0.9.9"),"сравнение версий");
-    release="v1.1.1";
-    await $("loginUpdate").onclick();
-    check($("updateMessage").textContent.includes("Обновлений нет"),"текущая версия");
     release="v1.1.2";
     await $("loginUpdate").onclick();
-    check(!$("openReleases").hidden && !opened && $("updateMessage").textContent.includes("1.1.2"),"только предложение");
+    check($("updateMessage").textContent.includes("Обновлений нет"),"текущая версия");
+    release="v1.1.3";
+    await $("loginUpdate").onclick();
+    check(!$("openReleases").hidden && !opened && $("updateMessage").textContent.includes("1.1.3"),"только предложение");
     await $("openReleases").onclick();
     check(opened===1,"переход вручную");
     for (const value of ["v0.9.0-beta",""]) {
