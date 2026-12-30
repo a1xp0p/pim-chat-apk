@@ -299,6 +299,35 @@ window.pimBack = () => {
   openChat(null);
   return true;
 };
+// Подтверждение передачи прошлых сообщений всегда отдельным действием.
+function membershipDialog(s,c,v){
+ const dialog=document.createElement("dialog");
+ document.body.append(dialog);dialog.onclose=()=>dialog.remove();
+ element(dialog,"p",v?v.from+" предлагает создать группу с "+v.guest+". Будут доступны прошлые сообщения и файлы до № "+v.until:"Новый участник увидит всю историю и файлы. "+(c.group?"":"Для создания группы нужно согласие собеседника."));
+ const select=element(dialog,"select","");
+ if(v)select.hidden=true;
+ else for(const u of s.users)if(u!==s.user&&u!==c.id&&!c.groupInfo?.members.includes(u))element(select,"option",u);
+ const error=element(dialog,"p","");
+ const id=messageId(),revision=c?.groupInfo?.changes.length,until=c?.last?.seq||0;
+ function action(label,accept){
+  const b=element(dialog,"button",label);
+  b.disabled=!v&&!select.value;
+  b.onclick=async()=>{
+   if(session!==s)return dialog.close();
+   dialog.inert=true;
+   try{
+    if(v)await post(s,"decide",{id:v.id,accept});
+    else if(c.group)await post(s,"member",{id:c.id.slice(1),guest:select.value,revision,change:id,remove:false});
+    else await post(s,"invite",{id,guest:select.value,peer:c.id,until});
+    dialog.close();sync(s)
+   }catch(e){error.textContent=String(e)}finally{dialog.inert=false}
+  };
+ }
+ action(v?"Согласиться":c.group?"Добавить":"Запросить согласие",true);
+ if(v)action("Отклонить",false);
+ element(dialog,"button","Отмена").onclick=()=>dialog.close();dialog.showModal();
+}
+$("members").onclick=()=>membershipDialog(session,current);
 function openChat(chat) {
   cancelVoice();
   current = chat;
@@ -317,6 +346,10 @@ function render(force = false) {
   if (!current) {
     const list = $("list");
     list.replaceChildren();
+    for(const [id,v] of Object.entries(s.invites||{})){
+      const b=element(list,"button",v.from+" приглашает "+v.guest+" с историей · Рассмотреть");
+      b.onclick=()=>membershipDialog(s,null,{id,...v});
+    }
     const sorted = [...s.chats.values()].sort((a,b) => (b.last?.seq || 0) - (a.last?.seq || 0));
     if (!sorted.length) element(list,"p",s.ready ? "Пока нет собеседников" : "Загрузка…");
     for (const chat of sorted) {
@@ -332,6 +365,7 @@ function render(force = false) {
     }
     return;
   }
+  $("members").hidden=!s.membership||(current.group&&current.groupInfo?.owner!==s.user);
   const h = $("history");
   const bottom = force || h.scrollHeight - h.scrollTop - h.clientHeight < 60;
   if (force) h.replaceChildren();
@@ -388,6 +422,24 @@ $("deliverySound").onclick = () => delivery(session,"sound");
 $("deliveryTest").onclick = () => delivery(session,"test");
 $("deliveryBattery").onclick = () => delivery(session,"battery");
 
+// Догружаем только пропущенный участок. Не сдвигаем основной курсор до
+// получения всех страниц, иначе сбой сети оставит пробел в истории.
+async function previousMessages(s,r,request){
+ const extra=[];
+ for(const [id,g] of Object.entries(r.groups)){
+  const join=g.changes?.findLast(c=>c.guest===s.user);
+  if(!join||join.remove||s.joins?.get(id)===join.id)continue;
+  const until=Math.min(join.until,s.cursor);
+  let after=0;
+  while(after<until){
+   const page=await request({op:'history',id,after,until});
+   if(page.cursor<=after||page.cursor>until)throw Error('Ошибка страницы истории');
+   extra.push(...page.messages);after=page.cursor
+  }
+ }
+ s.joins=new Map(Object.entries(r.groups).map(([id,g])=>[id,g.changes?.findLast(c=>c.guest===s.user)?.id]));
+ return extra
+}
 async function sync(s) {
   if (!s || session !== s || s.busy || document.hidden) return;
   clearTimeout(timer);
@@ -396,13 +448,28 @@ async function sync(s) {
   try {
     const r = await post(s,"sync",{after:s.cursor});
     if (session !== s) return;
+    const extra=await previousMessages(s,r,req=>post(s,"history",req));
+    if(session!==s)return;
+    for(const [id,c] of s.chats)if(c.group&&!r.groups[id.slice(1)]){
+      s.chats.delete(id);
+      if(current===c)openChat(null);
+    }
+    s.membership=r.membership;s.users=r.users;s.invites=r.invitations;
     function add(id,name,group) {
       if (!s.chats.has(id)) s.chats.set(id,{id,name,group,items:[],read:0});
       const c = s.chats.get(id);
       c.read = Math.max(c.read,Number.isInteger(r.read[id]) ? r.read[id] : 0);
     }
     for (const id of r.users) if (id !== s.user) add(id,id,false);
-    for (const [id,g] of Object.entries(r.groups)) add("@"+id,g.name,true);
+    for (const [id,g] of Object.entries(r.groups)){
+      add("@"+id,g.name,true);
+      const c=s.chats.get("@"+id);c.groupInfo=g;
+      if(extra.length){
+        const rows=new Map(c.items.map(m=>[m.seq,m]));
+        for(const m of extra)if(m.to===c.id)rows.set(m.seq,m);
+        c.items=[...rows.values()].sort((a,b)=>a.seq-b.seq);c.last=c.items.at(-1);
+      }
+    }
     for (const m of r.messages) {
       const c = s.chats.get(m.to === s.user ? m.from : m.to);
       if (c && (!c.last || c.last.seq < m.seq)) {
@@ -421,7 +488,7 @@ async function sync(s) {
     s.renewing = false;
     if (r.more) delay = 0;
     $("status").textContent = s.user + (r.more ? " · Загрузка…" : " · В сети");
-    render();
+    render(extra.length>0);
   } catch (e) {
     if (session !== s) return;
     if (String(e).startsWith("401 ·")) {
@@ -589,6 +656,7 @@ $("send").onclick = async () => {
 };
 document.onkeydown = e => {
   if (e.key !== "Enter" || e.isComposing) return;
+  if (document.querySelector("dialog[open]")) { e.preventDefault();return; }
   if (e.ctrlKey) {
     e.preventDefault();
     if (current) $("send").click();

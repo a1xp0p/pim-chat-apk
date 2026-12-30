@@ -2057,7 +2057,7 @@ dependencies = [
 
 [[package]]
 name = "pim-chat"
-version = "0.8.14"
+version = "1.1.1"
 dependencies = [
  "base64 0.21.7",
  "flate2",

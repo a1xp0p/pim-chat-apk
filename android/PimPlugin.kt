@@ -438,7 +438,9 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
                                 }
                             }
                             if (saved != null) reply.put("account",metadata(saved))
-                            if (reply.has("messages") && reply.has("cursor"))
+                            // У страницы старой истории свой курсор. Служба оповещений
+                            // принимает только общий журнал, иначе потребует отсутствующий read.
+                            if (JSONObject(json).optString("op") == "sync" && reply.has("messages") && reply.has("cursor"))
                                 ChatService.received(host,JSONObject(json).getString("token"),reply,args.optString("openChat",""))
                             invoke.resolve(reply)
                         }
