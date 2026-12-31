@@ -521,7 +521,7 @@ function render(force = false) {
       const n = chat.items.filter(m => m.seq > chat.read && m.from !== s.user).length;
       if (n) total++;
       if ((contacts && chat.group) || (mode === "groups" && !chat.group) ||
-          (mode === "unread" && !n) || !chat.name.toLowerCase().includes(query)) continue;
+          (mode === "unread" && !n) || (!chat.name.toLowerCase().includes(query)&&(chat.group||!chat.id.toLowerCase().includes(query)))) continue;
       const row = element(list,"button","");
       row.className = "contact";
       const initials = chat.name.trim().split(/\s+/).slice(0,2).map(word => [...word][0]).join("").toUpperCase();
@@ -646,9 +646,13 @@ async function sync(s) {
     function add(id,name,group) {
       if (!s.chats.has(id)) s.chats.set(id,{id,name,group,items:[],read:0});
       const c = s.chats.get(id);
+      // При переименовании сохраняем сообщения и позицию чтения у прежнего логина.
+      c.name=name;
+      if(current===c)$("title").textContent=name;
       c.read = Math.max(c.read,Number.isInteger(r.read[id]) ? r.read[id] : 0);
     }
-    for (const id of r.users) if (id !== s.user) add(id,id,false);
+    const names=new Map(Object.entries(r.displayNames||{}));
+    for (const id of r.users) if (id !== s.user) add(id,names.get(id)||id,false);
     for (const [id,g] of Object.entries(r.groups)){
       add("@"+id,g.name,true);
       const c=s.chats.get("@"+id);c.groupInfo=g;

@@ -66,7 +66,7 @@ window.__TAURI__ = {core:{invoke:async (name,args) => {
     return {};
   }
   if (body.op === "sync") return {
-    users:["alice","bob"], groups:{team:{name:"Группа"}},read:{},cursor:2,
+    users:["alice","bob"], displayNames:{bob:"Борис Орлов"}, groups:{team:{name:"Группа"}},read:{},cursor:2,
     messages:body.after ? [] : [
       {from:"bob",to:"alice",at:1,seq:1,text:"<i>Привет</i>",file:{name:"Пример.png",size:9}},
       {from:"bob",to:"@team",at:2,seq:2,text:"Всем привет"}
@@ -176,7 +176,14 @@ window.addEventListener("load",async () => {
     $("groups").click();
     check($("list").children.length===1 && $("list").textContent.includes("Группа") && $("search").value==="ГРУ","поиск с фильтром");
     $("newChat").click();
-    check($("list").children.length===1 && $("list").textContent.includes("bob") && $("filters").hidden,"контакты");
+    check($("list").children.length===1 && $("list").textContent.includes("Борис Орлов") && $("filters").hidden,"контакты");
+    for(const text of ["ОРЛОВ","bob"]){
+      $("search").value=text;
+      $("search").oninput();
+      check($("list").textContent.includes("Борис Орлов"),"поиск по имени и логину");
+    }
+    $("search").value="";
+    $("search").oninput();
     check(pimBack() && !$("filters").hidden,"возврат к чатам");
     $("preferences").click();
     check($("ip").disabled && $("qr").hidden && $("workspace").inert,"активный туннель защищён");
