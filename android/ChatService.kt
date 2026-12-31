@@ -88,6 +88,10 @@ class ChatService : Service() {
             val a = account ?: return
             if (!enabled || token != a.token) return
             if (open != null) a.lastWindowSync = android.os.SystemClock.elapsedRealtime()
+            // Входящий вызов может прийти без новых сообщений и без изменения курсора.
+            val calls=reply.optJSONArray("calls")
+            if (!visible || !c.getSystemService(PowerManager::class.java).isInteractive)
+                (instance?.alerts ?: ChatAlerts(c)).incoming(calls!=null && (0 until calls.length()).any { calls.getJSONObject(it).isNull("slot") })
             val end = reply.getLong("cursor")
             val cursor = a.cursor
             if (end <= cursor.after) return

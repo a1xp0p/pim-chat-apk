@@ -4,13 +4,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PIM Chat</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="calls.css">
+<script defer src="calls.js"></script>
 <script defer src="app.js"></script>
 <script defer src="telegram-routes.js"></script>
 <script defer src="telegram.js"></script>
 <header>
   <button id="back" hidden aria-label="Назад">←</button>
   <div id="heading"><strong id="title">PIM Chat</strong><small id="status">Вход на сервер</small></div>
-  <button id="gear" aria-label="Настройки" title="Настройки" aria-controls="settings">
+  <span id="callActions"></span><button id="gear" aria-label="Настройки" title="Настройки" aria-controls="settings">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
       <path d="M10 2h4l.6 2.6 2.1 1.2 2.5-.8 2 3.5-2 1.9v3.2l2 1.9-2 3.5-2.5-.8-2.1 1.2L14 22h-4l-.6-2.6-2.1-1.2-2.5.8-2-3.5 2-1.9v-3.2l-2-1.9 2-3.5 2.5.8 2.1-1.2Z"/><circle cx="12" cy="12" r="3.3"/>
     </svg>

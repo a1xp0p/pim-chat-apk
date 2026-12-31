@@ -28,6 +28,30 @@ import java.util.concurrent.Executors
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "mic"),
     Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "alerts")])
 class PimPlugin(private val host: Activity) : Plugin(host) {
+    // Вызовы с заблокированного экрана только открывают окно. Доступ к микрофону после ответа.
+    @Command
+    fun callService(invoke:Invoke) {
+        try {
+            val service=Intent(host,CallService::class.java)
+            val mode=invoke.getArgs().getString("mode")
+            if(mode=="speaker" || mode=="normal"){
+                val audio=host.getSystemService(android.media.AudioManager::class.java)
+                if(android.os.Build.VERSION.SDK_INT>=31){
+                    if(mode=="speaker")check(audio.setCommunicationDevice(audio.availableCommunicationDevices.first {
+                        it.type==android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    })) else audio.clearCommunicationDevice()
+                }else {
+                    @Suppress("DEPRECATION")
+                    audio.isSpeakerphoneOn=mode=="speaker"
+                }
+            }else if(mode=="start") {
+                check(host.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
+                host.startForegroundService(service)
+            } else host.stopService(service)
+            invoke.resolve(JSObject())
+        } catch (_:Exception){invoke.reject("Откройте PIM и разрешите микрофон")}
+    }
+    private val signaling=Executors.newSingleThreadExecutor()
     private val worker = Executors.newSingleThreadExecutor()
     // Недоступный GitHub не должен задерживать вход, обмен сообщениями и VPN.
     private val updates = Executors.newSingleThreadExecutor()
@@ -501,7 +525,9 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
     // У теста и чата один режим подключения. Проверяем сеть заново на каждом шаге,
     // потому что Android может сменить её между двумя вызовами.
     private fun exchange(invoke: Invoke, testing: Boolean) {
-        worker.execute {
+        // Передача вложения не задерживает управление медиасеансом.
+        val isCall=invoke.command=="post" && invoke.getArgs().optString("body").startsWith("{\"op\":\"call\"")
+        (if(isCall) signaling else worker).execute {
             try {
                 // Автовход читает назначение и секрет из одной записи. Параметры
                 // сервера из WebView при этом не используются.
@@ -609,6 +635,8 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
                         }
                         401 -> invoke.reject("PIM_HTTP_401")
                         403 -> invoke.reject("PIM_REVOKED")
+                        409 -> invoke.reject("Участник занят или конференция заполнена")
+                        503 -> invoke.reject("Недоступен медиасервер PIM")
                         429 -> invoke.reject("Слишком много попыток. Подождите минуту.")
                         422 -> invoke.reject("Проверьте версию сервера. Для вложений нужен pim-server 0.8.12")
                         404 -> invoke.reject("API /v1 не найден. Проверьте порт сервера сообщений")

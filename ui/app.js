@@ -213,6 +213,7 @@ $("show").onchange = () => { $("password").type = $("show").checked ? "text" : "
 
 // Отказ при входе и отзыв действующего сеанса требуют разных действий.
 // Не добавляем в ошибку тело запроса, пароль и ключ сеанса.
+const calls=pimCalls((s,command)=>session===s?post(s,"call",{command}):Promise.reject("AUTH"),mode=>request("callService",{mode}),document.body,true);
 async function post(s, op, payload = {}) {
   const body = JSON.stringify(op === "login" ? {op, ...payload} : {op, token:s.token, ...payload});
   try {
@@ -381,7 +382,7 @@ function leave() {
   cancelVoice();
   request("discardChat",{id:""}).catch(()=>{});
   const s = session;
-  session = null;
+  calls.close();$("callActions").replaceChildren();session = null;
   $("delivery").hidden = true;
   if (s) request("notifications",{mode:"logout"}).catch(()=>{});
   clearTimeout(timer);
@@ -461,6 +462,8 @@ $("members").onclick=()=>membershipDialog(session,current);
 function openChat(chat) {
   cancelVoice();
   current = chat;
+  $("callActions").replaceChildren();
+  if(chat)calls.buttons($("callActions"),session,chat.id);
   $("title").textContent = chat ? chat.name : "Чаты";
   $("directory").hidden = !!chat;
   document.querySelector("header").hidden = !chat && $("settings").hidden;
@@ -632,6 +635,7 @@ async function sync(s) {
   try {
     const r = await post(s,"sync",{after:s.cursor});
     if (session !== s) return;
+    calls.update(s,r.calls);
     const extra=await previousMessages(s,r,req=>post(s,"history",req));
     if(session!==s)return;
     for(const [id,c] of s.chats)if(c.group&&!r.groups[id.slice(1)]){
@@ -682,6 +686,7 @@ async function sync(s) {
       return;
     }
     if (String(e).startsWith("401 ·")) {
+      calls.close();
       // После перезапуска сервера меняем только собственный ключ, сохраняя черновики.
       if (s.remember && !s.renewing) {
         s.renewing = true;

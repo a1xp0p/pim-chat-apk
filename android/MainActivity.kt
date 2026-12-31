@@ -7,6 +7,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
+    private var callWebView:WebView?=null
     override fun onResume() {
         super.onResume()
         ChatService.visibility(true)
@@ -17,14 +18,22 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    override fun onDestroy(){
+        stopService(android.content.Intent(this,CallService::class.java))
+        super.onDestroy()
+    }
     override fun onPause() {
         ChatService.visibility(false)
         super.onPause()
+        // Wry ставит WebView на паузу. При активной голосовой связи нужны таймеры WebRTC.
+        if(CallService.active)callWebView?.onResume()
     }
 
     // Назад возвращает из переписки к списку, на главном экране сворачивает приложение.
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
+        callWebView=webView
+        webView.settings.mediaPlaybackRequiresUserGesture=false
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 webView.evaluateJavascript("window.pimBack?.()", {

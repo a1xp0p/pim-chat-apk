@@ -109,3 +109,8 @@ textarea{resize:none;margin:0}
 #tgPanel input[type=checkbox]{width:22px;height:22px;flex-shrink:0;vertical-align:middle;margin-left:10px}
 #tgPanel section{height:44dvh;overflow:auto;background:#eff5f3;border-radius:12px}
 #tgPanel article{padding:10px;overflow-wrap:anywhere;white-space:pre-wrap;border-bottom:1px solid #cadbd7}
+
+#callActions{display:flex;gap:4px}
+#callActions button{font-size:13px;padding:6px;min-height:40px}
+header:has(#settingsHeading:not([hidden])) #callActions{display:none}
+@media(max-width:420px){header:has(#callActions button){gap:5px;padding:8px 6px}}

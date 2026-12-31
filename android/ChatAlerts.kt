@@ -62,7 +62,13 @@ class ChatAlerts(private val context: Context) {
         if (test) notice.setTimeoutAfter(8000)
         manager.notify(if (test) 103 else INBOX_ID,notice.build())
     }
-    fun clear() = manager.cancel(INBOX_ID)
+    fun incoming(ring:Boolean){
+        if(!ring){manager.cancel(106);return}
+        if(allowed())manager.notify(106,base(MESSAGES).setContentText("Входящий звонок PIM")
+            .setCategory(Notification.CATEGORY_CALL).setOnlyAlertOnce(true).setAutoCancel(true)
+            .setTimeoutAfter(16000).build())
+    }
+    fun clear() {manager.cancel(INBOX_ID); manager.cancel(106)}
 
     // Уведомления Telegram не содержат имён собеседников или текста.
     fun telegram(count: Int, silent: Boolean): Notification = base(MESSAGES)

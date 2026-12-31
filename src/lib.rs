@@ -124,6 +124,7 @@ async fn request(
             | "scanServer"
             | "scanWireGuard"
             | "disconnect"
+            | "callService"
             | "post"
             | "probe"
             | "notifications"

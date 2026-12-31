@@ -73,3 +73,12 @@ if (!$gradle.Contains('abiFilters.add')) {
     $gradle.Replace('defaultConfig {','defaultConfig {
         ndk { abiFilters.add("arm64-v8a") }') | Set-Content "$app/build.gradle.kts" -Encoding utf8
 }
+# Продолжение голосового звонка с выключенным экраном после явного ответа.
+$xml=Get-Content "$main/AndroidManifest.xml" -Raw
+if(!$xml.Contains(".CallService")){
+    $xml.Replace('<application','<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <application').Replace('</application>','<service android:name=".CallService" android:exported="false"
+        android:stopWithTask="true" android:foregroundServiceType="microphone" />
+    </application>') | Set-Content "$main/AndroidManifest.xml" -Encoding utf8
+}
