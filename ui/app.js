@@ -390,6 +390,7 @@ function leave() {
   lockConnection(false);
   $("forget").hidden = $("retryLogin").hidden;
   $("draft").value = "";
+  photoObserver.disconnect();
   $("history").replaceChildren();
   $("list").replaceChildren();
   for (const id of ["directory","back","history","compose","exit","tools"]) $(id).hidden = true;
@@ -548,7 +549,10 @@ function render(force = false) {
   $("members").hidden=!s.membership||(current.group&&current.groupInfo?.owner!==s.user);
   const h = $("history");
   const bottom = force || h.scrollHeight - h.scrollTop - h.clientHeight < 60;
-  if (force) h.replaceChildren();
+  if (force) {
+    photoObserver.disconnect();
+    h.replaceChildren();
+  }
   for (const m of current.items.slice(h.childElementCount)) {
     const bubble = element(h,"article","");
     if (m.from === s.user) bubble.className = "mine";
@@ -739,29 +743,66 @@ $("selectedFile").onclick = ()=>{
   updateFile();
 };
 
-function fileActions(s,m,bubble) {
-  for (const preview of [false,true]) {
-    if (preview && !/\.(jpe?g|png|gif|webp|heic|heif)$/i.test(m.file.name)) continue;
-    const button=element(bubble,"button",preview ? "Показать фото" :
-      "↓ "+m.file.name+" · "+Math.ceil(m.file.size/1024)+" КБ");
-    button.onclick=async()=>{
-      error();
-      button.disabled=true;
-      try {
-        const reply=await request(preview?"showChat":"saveChat",{
-          ...s.endpoint,name:m.file.name,size:m.file.size,
-          body:JSON.stringify({op:"chatfile",seq:m.seq,token:s.token})
-        });
-        if (preview && button.isConnected && session===s) {
-          const img=new Image();
-          img.src="data:image/jpeg;base64,"+reply.jpeg;
-          img.alt=m.file.name;
-          button.replaceWith(img);
-        }
-      } catch(e) { if (session===s) error(e); }
-      finally { button.disabled=false; }
-    };
+// Загружаем только фото рядом с видимой частью переписки.
+const photoLoaders = new WeakMap();
+const photoObserver = new IntersectionObserver(entries => {
+  for (const {target,isIntersecting} of entries) {
+    if (!isIntersecting) continue;
+    photoObserver.unobserve(target);
+    photoLoaders.get(target)?.();
+    photoLoaders.delete(target);
   }
+}, {root:$("history"),rootMargin:"200px 0px"});
+
+function fileActions(s,m,bubble) {
+  const {name,size}=m.file;
+  const download=action=>request(action,{
+    ...s.endpoint,name,size,
+    body:JSON.stringify({op:"chatfile",seq:m.seq,token:s.token})
+  });
+  const button=element(bubble,"button","");
+  function showFileName() {
+    button.className="";
+    button.textContent="↓ "+name+" · "+Math.ceil(size/1024)+" КБ";
+    button.disabled=false;
+  }
+  button.onclick=async()=>{
+    error();
+    button.disabled=true;
+    try { await download("saveChat"); }
+    catch(e) { if (session===s) error(e); }
+    finally { button.disabled=false; }
+  };
+  if (!/\.(jpe?g|png|gif|webp|heic|heif)$/i.test(name)) return showFileName();
+
+  button.className="photo loading";
+  button.disabled=true;
+  button.textContent="Загрузка фото…";
+  const chat=current;
+  const active=()=>session===s && current===chat && button.isConnected;
+  photoLoaders.set(button,async()=>{
+    if (!active()) return;
+    let img;
+    try {
+      const {jpeg}=await download("showChat");
+      if (!active()) return;
+      img=new Image();
+      img.src="data:image/jpeg;base64,"+jpeg;
+      img.alt=name;
+      await img.decode();
+    } catch { img=null; }
+    if (!active()) return;
+    const h=$("history");
+    const bottom=h.scrollHeight-h.scrollTop-h.clientHeight<60;
+    if (img) {
+      button.className="photo";
+      button.replaceChildren(img);
+      button.setAttribute("aria-label","Сохранить оригинал "+name);
+      button.disabled=false;
+    } else showFileName();
+    if (bottom) h.scrollTop=h.scrollHeight;
+  });
+  photoObserver.observe(button);
 }
 
 // Результат позднего распознавания не должен попасть в другую переписку.

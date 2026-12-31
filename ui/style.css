@@ -54,6 +54,8 @@ header button{width:auto;background:#205351;color:white;border:0;margin:0}
 #tools button{width:auto;flex:1}
 #tools #selectedFile{flex-basis:100%;text-align:left;background:#e5f4ef}
 #voice.recording{background:#a13729;color:white}
+article button.photo{width:64vw;max-width:100%;padding:0;border:0;background:transparent;overflow:hidden}
+article button.photo.loading{min-height:120px}
 article img{display:block;width:100%;max-height:55vh;object-fit:contain}
 article button{margin:4px 0;display:block}
 #spaces{color:#892f14;margin-top:8px}

@@ -37,6 +37,7 @@ window.__TAURI__ = {core:{invoke:async (name,args) => {
     case "discardChat":case "startAudio":case "cancelAudio":return {};
     case "transcribe":return "Тест речи";
     case "pickChat":return {id:"local",name:"Пример.png"};
+    case "showChat":return {jpeg:document.createElement("canvas").toDataURL("image/jpeg").split(",")[1]};
     case "saveChat":savedFile=JSON.parse(args.data.body).seq===1;return {};
   }
   if (args.action === "probe") {
@@ -199,7 +200,11 @@ window.addEventListener("load",async () => {
     check($("draft").value === "ответ","черновик");
     await $("send").onclick();
     check(attempts.length === 2 && attempts[0] === attempts[1] && !$("draft").value,"повтор");
-    await $("history").querySelector("button").onclick();
+    for (let i=0;i<50 && !$("history").querySelector("img");i++)
+      await new Promise(resolve=>setTimeout(resolve,20));
+    const photo=$("history").querySelector("button.photo img");
+    check(photo?.naturalWidth && !$("history").textContent.includes("Пример.png"),"фото сразу в переписке");
+    await photo.parentElement.onclick();
     check(savedFile,"сохранение файла");
     await $("photo").onclick();
     await $("send").onclick();
