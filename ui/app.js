@@ -21,8 +21,11 @@ function newerVersion(tag, installed) {
   return false;
 }
 
+let offeredTag = "", installing = false;
 function updateNotice(text, available=false) {
   $("updateMessage").textContent = text;
+  $("installUpdate").hidden = !available;
+  $("closeUpdate").hidden = installing;
   $("openReleases").hidden = !available;
   $("updateNotice").hidden = false;
 }
@@ -30,6 +33,7 @@ function updateNotice(text, available=false) {
 // Автоматическая проверка не мешает входу. При сбое сети повтор возможен через час.
 let updating = false, reportResult = false;
 async function checkUpdates(manual=false) {
+  if (installing) return;
   if (manual) {
     reportResult = true;
     updateNotice("Проверяем обновления…");
@@ -42,16 +46,37 @@ async function checkUpdates(manual=false) {
     const remaining = Number(localStorage.getItem(key)) - Date.now();
     if (!reportResult && remaining > 0 && remaining <= 86400000) return;
     localStorage.setItem(key,String(Date.now()+3600000));
-    const {tag} = await request("latestRelease");
+    const {tag,size} = await request("latestRelease");
     const newer = newerVersion(tag,installed);
     localStorage.setItem(key,String(Date.now()+86400000));
-    if (newer) updateNotice("Доступна PIM Chat " + tag.replace(/^v/,"") + ". Установлена " + installed + ".",true);
+    if (newer) {
+      offeredTag = tag;
+      const volume = size ? " (" + Math.ceil(size/1048576) + " МБ)" : "";
+      updateNotice("Доступна PIM Chat " + tag.replace(/^v/,"") + volume + ". Установлена " + installed + ".",true);
+    }
     else if (reportResult) updateNotice("Установлена PIM Chat " + installed + ". Обновлений нет.");
   } catch {
     if (reportResult) updateNotice("Не удалось проверить обновления. Проверьте доступ к GitHub.");
   } finally { updating = reportResult = false; }
 }
-$("loginUpdate").onclick = $("chatUpdate").onclick = () => checkUpdates(true);
+$("loginUpdate").onclick = () => checkUpdates(true);
+$("installUpdate").onclick = async () => {
+  if (installing || updating || !offeredTag) return;
+  installing = true;
+  updateNotice("Загружаем и проверяем APK… Если Android запросит разрешение на установку, включите его для PIM Chat и вернитесь.");
+  let message = "Подтвердите обновление в окне Android. Если отменили установку, можно повторить.";
+  try {
+    await request("installUpdate",{tag:offeredTag});
+  } catch (e) {
+    const reason = String(e);
+    message = reason.includes("permission") ? "Android не разрешил установку из PIM Chat."
+      : reason.includes("installer") ? "Не удалось открыть установщик. Оставьте PIM Chat на экране и повторите."
+      : "Не удалось загрузить или проверить APK. Проверьте сеть и свободное место.";
+  } finally {
+    installing = false;
+    updateNotice(message,true);
+  }
+};
 $("closeUpdate").onclick = () => { $("updateNotice").hidden = true; };
 $("openReleases").onclick = () => request("openReleases").catch(() => updateNotice("Не удалось открыть браузер."));
 
@@ -72,21 +97,108 @@ function clearReport() {
   $("report").hidden = true;
 }
 $("ip").oninput = $("port").oninput = clearReport;
-function lockConnection(busy) {
-  for (const id of ["enter","vpn","test","ip","port","remember","forget","retryLogin","user","password"]) $(id).disabled = busy;
+let ca = "", fingerprint = "";
+function confirmServer(p) {
+  return new Promise(resolve => {
+    const dlg=element(document.body,"dialog","");
+    dlg.id="serverTrust";
+    element(dlg,"strong","Доверять серверу "+p.ip+":"+p.port+"?");
+    element(dlg,"p",p.ca?"Сверьте SHA-256 с панелью сервера":"Проверка по системным сертификатам");
+    if (p.ca) element(dlg,"code",p.fingerprint).style.overflowWrap="anywhere";
+    element(dlg,"button","Отмена").onclick=()=>dlg.close();
+    element(dlg,"button","Подключить").onclick=()=>dlg.close("accept");
+    dlg.onclose=()=>{dlg.remove();resolve(dlg.returnValue==="accept")};
+    dlg.showModal();
+  });
 }
-$("vpn").onclick = async () => {
+$("serverQr").onclick = async () => {
+  lockConnection(true);
+  try {
+    const p = await request("scanServer");
+    if (p.cancelled) return;
+    if (!validHost(p.ip) || !Number.isInteger(p.port) || p.port<1 || p.port>65535 || p.port===48884) throw "Неверный адрес PIM";
+    if (!await confirmServer(p)) return;
+    clearReport(); error();
+    ca = p.ca; fingerprint = p.fingerprint;
+    $("ip").value=p.ip; $("port").value=p.port;
+    $("https").checked = true; $("direct").checked = !internal;
+    $("password").value="";
+  } catch(e) { error(e); }
+  finally { lockConnection(false); }
+};
+$("resetTrust").onclick = () => {
+  ca = fingerprint = ""; clearReport(); connectionView();
+};
+$("https").onchange = () => {
+  if ($("port").value===($("https").checked?"8940":"8941")) $("port").value=$("https").checked?"8941":"8940";
+  if (!$("https").checked) $("remember").checked=false;
+  clearReport(); connectionView();
+};
+function connectionView() {
+  const secure = $("https").checked;
+  $("https").disabled = !!ca || !!session || $("vpn").disabled;
+  $("trust").textContent = secure ? ca ? "Центр PIM · SHA-256 " + fingerprint : "Системные сертификаты" : "HTTP без шифрования";
+  $("resetTrust").hidden = !ca || !!session;
+  $("serverQr").hidden = !!session;
+  const direct = $("direct").checked;
+  const label = (secure ? "HTTPS" : "HTTP") + " · " + (direct ? "Напрямую" : internal ? "WireGuard" : "VPN телефона");
+  $("direct").disabled = !!session || internal || $("vpn").disabled;
+  $("directWarning").hidden = !direct || secure;
+  $("rememberLabel").textContent = direct ? "Запомнить вход" : "Запомнить вход и WireGuard";
+  $("vpn").hidden = !!session || direct;
+  $("qr").hidden = !!session || internal || direct;
+  $("vpn").textContent = internal ? "Отключить WireGuard" : "Выбрать WireGuard .conf";
+  $("hint").textContent = session
+    ? label + " · " + session.user + ". Для смены подключения выйдите из аккаунта."
+    : direct && secure ? "Укажите имя или IP из сертификата." : direct ? "Укажите локальный IP-адрес сервера." : internal ? "Для входа без VPN сначала отключите WireGuard." : "Или включите VPN на телефоне.";
+  $("connectionSummary").textContent = $("ip").value.trim()
+    ? $("ip").value.trim() + ":" + $("port").value + " · " + label
+    : "Настроить подключение";
+}
+$("direct").onchange = () => {
+  clearReport();
+  $("remember").checked = false;
+  connectionView();
+};
+function settings(open) {
+  document.querySelector("header").hidden = !open && !!session && !current;
+  hidePassword();
+  if (open) cancelVoice();
+  $("heading").hidden = $("gear").hidden = open;
+  $("back").hidden = open || !current;
+  $("settingsHeading").hidden = $("settings").hidden = $("closeSettings").hidden = !open;
+  $("workspace").inert = open;
+  $("delivery").hidden = !open || !session;
+  connectionView();
+  if (open) {
+    $("settings").scrollTop = 0;
+    $("closeSettings").focus();
+  } else {
+    (session && !current ? $("preferences") : $("gear")).focus();
+    markRead();
+  }
+}
+$("preferences").firstElementChild.append($("gear").firstElementChild.cloneNode(true));
+$("preferences").onclick = $("gear").onclick = $("connectionSummary").onclick = () => settings(true);
+$("closeSettings").onclick = () => settings(false);
+function lockConnection(busy) {
+  for (const id of ["enter","serverQr","resetTrust","vpn","qr","test","forget","exit","retryLogin","user","password"]) $(id).disabled = busy;
+  for (const id of ["ip","port","remember"]) $(id).disabled = busy || !!session;
+  connectionView();
+}
+async function tunnel(action) {
+  if (session || $("vpn").disabled) return;
   error();
   clearReport();
   lockConnection(true);
   try {
-    await request(internal ? "disconnect" : "connect");
-    internal = !internal;
-    $("vpn").textContent = internal ? "Отключить WireGuard" : "Выбрать WireGuard .conf";
-    $("hint").textContent = internal ? "Туннель запущен. Войдите для проверки сервера." : "Можно включить VPN на телефоне.";
+    const result = await request(action);
+    if (!result?.cancelled) internal = action !== "disconnect";
   } catch (e) { error(e); }
   finally { lockConnection(false); }
-};
+}
+$("vpn").onclick = () => tunnel(internal ? "disconnect" : "connect");
+$("qr").onclick = () => tunnel("scanWireGuard");
 
 // Пробелы могут быть частью пароля. Показываем предупреждение, но не меняем строку.
 $("password").oninput = () => {
@@ -115,14 +227,18 @@ async function post(s, op, payload = {}) {
     throw "401 · Сервер отклонил сеанс после входа. Войдите снова.";
   }
 }
+function validHost(ip) {
+  return typeof ip==="string" && ip.length<=253 && ip.split(".").every(x=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(x)) &&
+    (!/^[0-9.]+$/.test(ip) || (ip.split(".").length===4 && ip.split(".").every(x=>+x<=255 && String(+x)===x)));
+}
 function endpoint() {
   const ip = $("ip").value.trim(), port = Number($("port").value);
-  if (!/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip) ||
-      ip.split(".").length !== 4 || ip.split(".").some(x => !/^(0|[1-9]\d{0,2})$/.test(x) || +x > 255) ||
-      !/^\d+$/.test($("port").value.trim()) || !Number.isInteger(port) || port < 1 || port > 65535)
-    throw "Укажите частный IPv4 и порт от 1 до 65535";
-  if (port === 48884) throw "48884 — порт панели. Укажите порт сообщений из панели, обычно 8940.";
-  return {ip,port,internal};
+  const https = $("https").checked;
+  if (!validHost(ip) || !/^\d+$/.test($("port").value.trim()) || port<1 || port>65535 || port===48884)
+    throw "Проверьте имя сервера и порт сообщений (кроме 48884)";
+  if (!https && (ca || !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip) || !/^[0-9.]+$/.test(ip)))
+    throw "Для HTTP укажите частный IPv4";
+  return {ip,port,internal,direct:$("direct").checked,https,ca};
 }
 
 // Тест никогда не читает поля учётной записи и останавливается на первом сбое.
@@ -154,19 +270,19 @@ $("test").onclick = async () => {
       target = endpoint();
       return target.ip + ":" + target.port;
     });
-    await check("VPN", async () => {
+    if (!target.direct) await check("VPN", async () => {
       await probe("vpn");
       return internal ? "Встроенный WireGuard активен" : "VPN доступен приложению";
     });
     await check("Маршрут", async () => {
       await probe("route");
-      return "Адрес входит в маршруты VPN";
+      return target.direct && target.https ? "Сеть доступна" : target.direct ? "Есть маршрут по локальной сети" : "Адрес входит в маршруты VPN";
     });
     await check("TCP", async () => {
       await probe("tcp");
       return "Порт " + target.port + " принял соединение";
     });
-    await check("HTTP", async () => {
+    await check(target.https ? "HTTPS / TLS" : "HTTP", async () => {
       http = await probe("http");
       return "Получен ответ на POST /v1";
     });
@@ -185,7 +301,7 @@ $("test").onclick = async () => {
 
 $("enter").onclick = async () => {
   let target;
-  try { target = endpoint(); } catch (e) { return error(e); }
+  try { target = endpoint(); } catch (e) { settings(true); return error(e); }
   const user = $("user").value.trim();
   if (!user || !$("password").value) return error("Введите логин и пароль");
   if (!/^[\p{L}\p{N}_.-]+$/u.test(user) || new TextEncoder().encode(user).length > 64)
@@ -211,10 +327,11 @@ function begin(s,result) {
   // Старый клиент оставлял логин и адрес в localStorage. Теперь хранит только Android.
   for (const id of ["ip","port","user"]) localStorage.removeItem(id);
   session = s;
+  settings(false);
   $("delivery").open = false;
   $("deliveryStatus").textContent = "Фоновые уведомления · загрузка…";
   $("login").hidden = true;
-  $("forget").hidden = !s.remember;
+  $("forget").hidden = true;
   $("retryLogin").hidden = !s.remember;
   $("exit").hidden = false;
   $("exit").textContent = s.remember ? "Выйти и забыть" : "Выйти";
@@ -235,20 +352,20 @@ async function autoLogin() {
     $("retryLogin").hidden = $("forget").hidden = false;
     for (const id of ["ip","port","user"]) $(id).value = saved[id];
     internal = saved.internal;
-    if (internal) {
-      $("vpn").textContent = "Отключить WireGuard";
-      $("hint").textContent = "Сохранённый туннель запущен.";
-    }
+    ca = saved.ca || ""; fingerprint=saved.fingerprint || "";
+    $("https").checked=!!saved.https;
+    $("direct").checked = !!saved.direct;
+    $("remember").checked = true;
     $("status").textContent = "Автоматический вход…";
     for (let attempt=0;attempt<5;attempt++) {
       try {
         const reply = await request("resumeLogin");
-        const {ip,port,user,internal} = reply.account;
-        begin({endpoint:{ip,port,internal},user,remember:true},reply);
+        const {ip,port,user,internal,direct=false,https=false,ca=""} = reply.account;
+        begin({endpoint:{ip,port,internal,direct,https,ca},user,remember:true},reply);
         return;
       } catch(e) {
         if (String(e).includes("PIM_HTTP_401")) throw "Сохранённый вход отклонён. Введите актуальный пароль.";
-        if (attempt===4 || !/VPN|маршрут/.test(String(e))) throw e;
+        if (saved.direct || attempt===4 || !/VPN|маршрут|активной сети/.test(String(e))) throw e;
         await new Promise(resolve=>setTimeout(resolve,750));
       }
     }
@@ -269,10 +386,15 @@ function leave() {
   if (s) request("notifications",{mode:"logout"}).catch(()=>{});
   clearTimeout(timer);
   current = null;
+  settings(false);
+  lockConnection(false);
+  $("forget").hidden = $("retryLogin").hidden;
   $("draft").value = "";
   $("history").replaceChildren();
   $("list").replaceChildren();
-  for (const id of ["list","back","history","compose","exit","tools"]) $(id).hidden = true;
+  for (const id of ["directory","back","history","compose","exit","tools"]) $(id).hidden = true;
+  $("network").hidden = true;
+  selectList("all");
   $("login").hidden = false;
   $("title").textContent = "PIM Chat";
   $("status").textContent = "Вход на сервер";
@@ -285,16 +407,23 @@ $("exit").onclick = $("forget").onclick = async () => {
   try {
     await request("forget");
     internal = false;
+    $("direct").checked = false;
+    ca=fingerprint=""; $("https").checked=true;
     $("retryLogin").hidden = $("forget").hidden = true;
     for (const id of ["ip","port","user"]) localStorage.removeItem(id);
     $("user").value = $("password").value = "";
-    $("vpn").textContent = "Выбрать WireGuard .conf";
-    $("hint").textContent = "Можно включить VPN на телефоне.";
   } catch(e) { $("forget").hidden = false; error(e); }
   finally { lockConnection(false); }
 };
 $("back").onclick = () => openChat(null);
 window.pimBack = () => {
+  if ($("serverTrust")) { $("serverTrust").close(); return true; }
+  if ($("tgPanel")) { $("tgPanel").close(); return true; }
+  if (!$("settings").hidden) { settings(false); return true; }
+  if (session && !current && ($("search").value || mode !== "all")) {
+    selectList($("search").value ? mode : "all");
+    return true;
+  }
   if (!current) return false;
   openChat(null);
   return true;
@@ -332,8 +461,9 @@ function openChat(chat) {
   cancelVoice();
   current = chat;
   $("title").textContent = chat ? chat.name : "Чаты";
-  $("list").hidden = !!chat;
-  $("delivery").hidden = !!chat;
+  $("directory").hidden = !!chat;
+  document.querySelector("header").hidden = !chat && $("settings").hidden;
+  if (chat) $("search").blur();
   $("back").hidden = $("history").hidden = $("compose").hidden = $("tools").hidden = !chat;
   $("draft").value = chat?.draft || "";
   $("send").disabled = !!chat?.sending;
@@ -341,28 +471,78 @@ function openChat(chat) {
   render(true);
 }
 
+let mode = "all";
+function selectList(next, keepQuery = false) {
+  mode = next;
+  const contacts = mode === "contacts";
+  $("filters").hidden = $("newChat").hidden = contacts;
+  $("search").placeholder = contacts ? "Поиск контактов" : "Поиск по чатам";
+  if (!keepQuery) $("search").value = "";
+  for (const button of $("filters").children) button.setAttribute("aria-pressed",button.id === mode);
+  $(contacts ? "chats" : "contacts").removeAttribute("aria-current");
+  $(contacts ? "contacts" : "chats").setAttribute("aria-current","page");
+  $("list").scrollTop = 0;
+  if (session) render();
+}
+for (const button of $("filters").children) button.onclick = () => selectList(button.id,true);
+$("chats").onclick = () => selectList("all");
+$("contacts").onclick = () => selectList("contacts");
+$("newChat").onclick = () => { selectList("contacts"); $("search").focus(); };
+$("search").oninput = () => { $("list").scrollTop = 0; render(); };
+$("search").onkeydown = event => { if (event.key === "Enter") $("search").blur(); };
+
+function chatTime(at) {
+  const date = new Date(at*1000), today = new Date();
+  if (date.toDateString() === today.toDateString())
+    return date.toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"});
+  today.setDate(today.getDate()-1);
+  return date.toDateString() === today.toDateString() ? "Вчера" : date.toLocaleDateString("ru");
+}
+
 function render(force = false) {
   const s = session;
   if (!current) {
     const list = $("list");
     list.replaceChildren();
-    for(const [id,v] of Object.entries(s.invites||{})){
+    const query = $("search").value.trim().toLowerCase();
+    const contacts = mode === "contacts";
+    if (!query && mode === "all") for(const [id,v] of Object.entries(s.invites||{})){
       const b=element(list,"button",v.from+" приглашает "+v.guest+" с историей · Рассмотреть");
       b.onclick=()=>membershipDialog(s,null,{id,...v});
     }
-    const sorted = [...s.chats.values()].sort((a,b) => (b.last?.seq || 0) - (a.last?.seq || 0));
-    if (!sorted.length) element(list,"p",s.ready ? "Пока нет собеседников" : "Загрузка…");
+    const sorted = [...s.chats.values()].sort((a,b) => contacts ? a.name.localeCompare(b.name,"ru") :
+      (b.last?.seq || 0) - (a.last?.seq || 0));
+    let total = 0;
     for (const chat of sorted) {
+      const n = chat.items.filter(m => m.seq > chat.read && m.from !== s.user).length;
+      if (n) total++;
+      if ((contacts && chat.group) || (mode === "groups" && !chat.group) ||
+          (mode === "unread" && !n) || !chat.name.toLowerCase().includes(query)) continue;
       const row = element(list,"button","");
       row.className = "contact";
-      element(row,"i",chat.group ? "#" : chat.name[0].toUpperCase());
+      const initials = chat.name.trim().split(/\s+/).slice(0,2).map(word => [...word][0]).join("").toUpperCase();
+      const avatar = element(row,"i",initials || "?");
+      avatar.className = chat.group ? "group" : "tone"+(chat.name.length%4);
+      avatar.setAttribute("aria-hidden","true");
       const box = element(row,"div","");
       element(box,"strong",chat.name);
-      element(box,"small",chat.last ? chat.last.from + " · " + (chat.last.text || chat.last.file?.name || "Файл") : chat.group ? "Группа" : "Начать диалог");
-      const n = chat.items.filter(m => m.seq > chat.read && m.from !== s.user).length;
-      if (n) element(row,"b",n);
+      const last = chat.last;
+      if (!contacts) {
+        const prefix = last?.from === s.user ? "Вы: " : chat.group && last ? last.from + ": " : "";
+        element(box,"small",last ? prefix + (last.text || last.file?.name || last.task?.title || "Файл") : chat.group ? "Группа" : "Начать диалог");
+        const meta = element(row,"span","");
+        if (last?.at) element(meta,"time",chatTime(last.at));
+        if (n) {
+          meta.className = "unread";
+          element(meta,"b",n);
+        }
+      }
       row.onclick = () => openChat(chat);
     }
+    $("total").hidden = !total;
+    $("total").textContent = total;
+    if (!list.childElementCount) element(list,"p",!s.ready ? "Загрузка…" : query ? "Ничего не найдено" :
+      mode === "unread" ? "Нет непрочитанных чатов" : mode === "groups" ? "Пока нет групп" : "Пока нет собеседников");
     return;
   }
   $("members").hidden=!s.membership||(current.group&&current.groupInfo?.owner!==s.user);
@@ -385,7 +565,7 @@ function render(force = false) {
 // Не помечаем новые сообщения прочитанными, пока пользователь смотрит старые.
 async function markRead() {
   const c = current, h = $("history"), s = session;
-  if (!c?.last || c.read >= c.last.seq || c.reading || document.hidden ||
+  if (!c?.last || c.read >= c.last.seq || c.reading || document.hidden || !$("settings").hidden ||
       h.scrollHeight - h.scrollTop - h.clientHeight > 30) return;
   const seq = c.last.seq;
   c.reading = true;
@@ -488,9 +668,15 @@ async function sync(s) {
     s.renewing = false;
     if (r.more) delay = 0;
     $("status").textContent = s.user + (r.more ? " · Загрузка…" : " · В сети");
+    $("network").hidden = true;
     render(extra.length>0);
   } catch (e) {
     if (session !== s) return;
+    if (String(e).includes("PIM_REVOKED")) {
+      await $("exit").onclick();
+      error("Сеанс отозван администратором. Войдите заново.");
+      return;
+    }
     if (String(e).startsWith("401 ·")) {
       // После перезапуска сервера меняем только собственный ключ, сохраняя черновики.
       if (s.remember && !s.renewing) {
@@ -499,7 +685,8 @@ async function sync(s) {
           const r = await request("resumeLogin");
           if (session !== s) return;
           if (!r.token || r.account.user!==s.user || r.account.ip!==s.endpoint.ip ||
-              r.account.port!==s.endpoint.port) throw "Другой аккаунт";
+              r.account.port!==s.endpoint.port || !!r.account.direct!==s.endpoint.direct ||
+              !!r.account.https!==s.endpoint.https || (r.account.ca||"")!==s.endpoint.ca || r.account.internal!==s.endpoint.internal) throw "Другой аккаунт";
           s.token = r.token;
           s.loaded = false;
           delay = 0;
@@ -508,7 +695,10 @@ async function sync(s) {
       }
       leave(); error(e);
     }
-    else $("status").textContent = "Нет связи · повтор через 3 с";
+    else {
+      $("network").hidden = false;
+      $("network").textContent = $("status").textContent = "Нет связи · повтор через 3 с";
+    }
   } finally {
     s.busy = false;
     if (session === s) timer = setTimeout(() => sync(s),delay);
@@ -655,6 +845,12 @@ $("send").onclick = async () => {
   }
 };
 document.onkeydown = e => {
+  if (!$("settings").hidden) {
+    if (e.key === "Escape") settings(false);
+    if (e.key === "Enter" && e.target === $("ip")) $("port").focus();
+    else if (e.key === "Enter" && e.target === $("port")) settings(false);
+    return;
+  }
   if (e.key !== "Enter" || e.isComposing) return;
   if (document.querySelector("dialog[open]")) { e.preventDefault();return; }
   if (e.ctrlKey) {
@@ -668,3 +864,4 @@ document.onkeydown = e => {
 };
 autoLogin();
 checkUpdates();
+setInterval(() => checkUpdates(),3600000);

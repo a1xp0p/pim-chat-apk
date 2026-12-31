@@ -5,50 +5,97 @@
 <title>PIM Chat</title>
 <link rel="stylesheet" href="style.css">
 <script defer src="app.js"></script>
+<script defer src="telegram-routes.js"></script>
+<script defer src="telegram.js"></script>
 <header>
   <button id="back" hidden aria-label="Назад">←</button>
-  <div><strong id="title">PIM Chat</strong><small id="status">Вход на сервер</small></div>
-  <button id="exit" hidden>Выйти</button>
+  <div id="heading"><strong id="title">PIM Chat</strong><small id="status">Вход на сервер</small></div>
+  <button id="gear" aria-label="Настройки" title="Настройки" aria-controls="settings">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+      <path d="M10 2h4l.6 2.6 2.1 1.2 2.5-.8 2 3.5-2 1.9v3.2l2 1.9-2 3.5-2.5-.8-2.1 1.2L14 22h-4l-.6-2.6-2.1-1.2-2.5.8-2-3.5 2-1.9v-3.2l-2-1.9 2-3.5 2.5.8 2.1-1.2Z"/><circle cx="12" cy="12" r="3.3"/>
+    </svg>
+  </button>
+  <div id="settingsHeading" hidden><strong>Настройки</strong></div>
+  <button id="closeSettings" hidden>Готово</button>
 </header>
 <div id="updateNotice" hidden role="status">
   <span id="updateMessage"></span>
+  <button id="installUpdate" hidden>Обновить</button>
   <button id="openReleases" hidden>На GitHub</button>
   <button id="closeUpdate" aria-label="Закрыть сообщение">×</button>
 </div>
 <div id="error" role="alert" hidden></div>
-<main id="login">
-  <h1>Подключение</h1>
-  <label>Защищённое соединение</label>
+<div id="stage">
+<main id="settings" hidden aria-labelledby="settingsHeading">
+  <section>
+  <h2>Подключение</h2>
+  <button id="serverQr">Сканировать QR-код PIM Server</button>
+  <label class="saveLogin"><input type="checkbox" id="https" checked> HTTPS</label>
+  <small id="trust" style="overflow-wrap:anywhere"></small>
+  <button id="resetTrust" hidden>Вернуть системные сертификаты</button>
+  <label class="saveLogin"><input id="direct" type="checkbox"> Прямое подключение без требования VPN</label>
+  <p id="directWarning" hidden>Только для доверенной сети Wi-Fi или Ethernet. HTTP передаёт пароль, сообщения и файлы без шифрования. При автовходе другой сервер с тем же адресом в чужой сети может получить пароль.</p>
+  <button id="qr">Сканировать QR-код WireGuard</button>
   <button id="vpn">Выбрать WireGuard .conf</button>
-  <p id="hint">Или включите VPN на телефоне. Без VPN войти нельзя.</p>
-  <div class="row"><label>Внутренний IPv4<input id="ip" placeholder="10.0.0.1" inputmode="decimal" enterkeyhint="next"></label>
-  <label>Порт<input id="port" inputmode="numeric" value="8940" enterkeyhint="next"></label></div>
+  <p id="hint">Или включите VPN на телефоне.</p>
+  <div class="row"><label>Сервер<input id="ip" placeholder="IP или домен" autocapitalize="none" enterkeyhint="next"></label>
+  <label>Порт<input id="port" inputmode="numeric" value="8941" enterkeyhint="next"></label></div>
   <button id="test" type="button">Тест соединения</button>
   <section id="report" hidden aria-live="polite" aria-label="Результаты теста"></section>
-  <label>Логин с учётом регистра<input id="user" autocorrect="off" spellcheck="false" autocapitalize="none" autocomplete="off" enterkeyhint="next"></label>
-  <label>Пароль<input id="password" type="password" autocorrect="off" spellcheck="false" autocapitalize="none" autocomplete="off" enterkeyhint="next"></label>
-  <label id="reveal"><input type="checkbox" id="show"> Показать пароль</label>
-  <small id="spaces" hidden>В начале или конце пароля есть пробелы. Они участвуют во входе.</small>
-  <label class="saveLogin"><input id="remember" type="checkbox" checked> Запомнить вход и WireGuard</label>
+  <label class="saveLogin"><input id="remember" type="checkbox" checked> <span id="rememberLabel">Запомнить вход и WireGuard</span></label>
   <small>Подключаться автоматически на этом телефоне</small>
-  <button class="primary" id="enter">Войти</button>
-  <button id="retryLogin" hidden>Повторить сохранённое подключение</button>
-  <button id="forget" hidden>Забыть вход и отключить встроенный VPN</button>
-  <small id="version"></small>
-  <button id="loginUpdate">Проверить обновления</button>
-</main>
+  </section>
 <details hidden id="delivery">
   <summary id="deliveryStatus">Фоновые уведомления</summary>
-  <p>Для доставки при выключенном экране разрешите фоновую работу без ограничений. Опрос через VPN увеличивает расход батареи.</p>
+  <p>Для доставки при выключенном экране разрешите фоновую работу без ограничений. Фоновый опрос увеличивает расход батареи.</p>
   <div>
     <button id="toggleDelivery">Включить</button>
     <button id="deliverySound">Настроить звук</button>
     <button id="deliveryTest">Проверить звук</button>
     <button id="deliveryBattery">Без ограничений</button>
-    <button id="chatUpdate">Проверить обновления</button>
   </div>
 </details>
-<main id="list" hidden></main>
+  <section>
+    <h2>Приложение</h2>
+    <button id="telegram">Telegram</button>
+    <small id="version"></small>
+    <button id="loginUpdate">Проверить обновления</button>
+  </section>
+  <button id="forget" hidden>Забыть вход и отключить встроенный VPN</button>
+  <button id="exit" hidden>Выйти</button>
+</main>
+<div id="workspace">
+<main id="login">
+  <h1>Вход в PIM Chat</h1>
+  <button id="connectionSummary">Настроить подключение</button>
+  <label>Логин с учётом регистра<input id="user" autocorrect="off" spellcheck="false" autocapitalize="none" autocomplete="off" enterkeyhint="next"></label>
+  <label>Пароль<input id="password" type="password" autocorrect="off" spellcheck="false" autocapitalize="none" autocomplete="off" enterkeyhint="next"></label>
+  <label id="reveal"><input type="checkbox" id="show"> Показать пароль</label>
+  <small id="spaces" hidden>В начале или конце пароля есть пробелы. Они участвуют во входе.</small>
+  <button class="primary" id="enter">Войти</button>
+  <button id="retryLogin" hidden>Повторить сохранённое подключение</button>
+</main>
+<div id="directory" hidden>
+  <div class="searchBox">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+    <input id="search" type="search" placeholder="Поиск по чатам" aria-label="Поиск" enterkeyhint="search" autocomplete="off">
+  </div>
+  <div id="filters" role="group" aria-label="Фильтры чатов">
+    <button id="all" aria-pressed="true">Все</button>
+    <button id="unread" aria-pressed="false">Непрочитанные</button>
+    <button id="groups" aria-pressed="false">Группы</button>
+  </div>
+  <small id="network" role="status" hidden></small>
+  <main id="list"></main>
+  <button id="newChat" aria-label="Новый чат">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M3 3h16q2 0 2 2v12q0 2-2 2H8l-5 3Z"/><path stroke="#00875b" d="M8 11h8m-4-4v8"/></svg>
+  </button>
+  <nav aria-label="Разделы">
+    <button id="chats" aria-current="page"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v14H8l-5 3Z M7 9h10M7 13h6"/></svg><b id="total" hidden></b></span>Чаты</button>
+    <button id="contacts"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 6 0 0 1 14 0M16 5a4 4 0 0 1 0 7m2 3q4 1 4 5"/></svg></span>Контакты</button>
+    <button id="preferences"><span></span>Настройки</button>
+  </nav>
+</div>
 <main id="history" hidden></main>
 <div id="tools" hidden>
   <button id="members" hidden>+ Участник</button><button id="attach" aria-label="Прикрепить файл"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M21 11 12 20a6 6 0 0 1-8.5-8.5L13 2a4 4 0 0 1 5.7 5.7l-9.5 9.5a2 2 0 0 1-2.8-2.8L15 6"/></svg></button><button id="photo">Фото</button>
@@ -59,4 +106,6 @@
   <textarea id="draft" placeholder="Сообщение" rows="2"></textarea>
   <button id="send" class="primary" aria-label="Отправить">➤</button>
 </footer>
+</div>
+</div>
 </html>

@@ -18,6 +18,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import com.wireguard.config.Config
+import com.journeyapps.barcodescanner.ScanOptions
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.net.ConnectException
@@ -30,15 +31,59 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
     private val worker = Executors.newSingleThreadExecutor()
     // Недоступный GitHub не должен задерживать вход, обмен сообщениями и VPN.
     private val updates = Executors.newSingleThreadExecutor()
+    private var offered: Releases.Apk? = null
 
     @Command
     fun latestRelease(invoke: Invoke) {
         updates.execute {
             try {
-                invoke.resolve(JSObject().apply { put("tag",Releases.latest()) })
+                val apk = Releases.latest()
+                offered = apk
+                invoke.resolve(JSObject().apply { put("tag",apk.tag); put("size",apk.size) })
             } catch (_: Exception) {
                 invoke.reject("Не удалось проверить обновления. Проверьте доступ к GitHub.")
             }
+        }
+    }
+
+    @Command
+    fun installUpdate(invoke: Invoke) {
+        if (!host.packageManager.canRequestPackageInstalls()) {
+            try {
+                val settings = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:${host.packageName}"))
+                startActivityForResult(invoke, settings, "updatePermission")
+            } catch (_: Exception) { invoke.reject("permission") }
+            return
+        }
+        downloadUpdate(invoke)
+    }
+
+    @ActivityCallback
+    fun updatePermission(invoke: Invoke, result: ActivityResult) {
+        if (host.packageManager.canRequestPackageInstalls()) downloadUpdate(invoke)
+        else invoke.reject("permission")
+    }
+
+    private fun downloadUpdate(invoke: Invoke) {
+        val tag = invoke.getArgs().optString("tag")
+        updates.execute {
+            try {
+                val apk = checkNotNull(offered).also { check(it.tag == tag) }
+                val file = Releases.download(host, apk)
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    host, "${host.packageName}.fileprovider", file)
+                host.runOnUiThread {
+                    try {
+                        check(!host.isFinishing && !host.isDestroyed && host.hasWindowFocus())
+                        host.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri,"application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        })
+                        invoke.resolve(JSObject())
+                    } catch (_: Exception) { invoke.reject("installer") }
+                }
+            } catch (_: Exception) { invoke.reject("download") }
         }
     }
 
@@ -54,6 +99,68 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
         }
     }
     private val vault = LoginVault(host)
+    // Собственный ключ Keystore. Команда доступна из Rust и не входит
+    // в перечень действий WebView, чтобы сессия не попадала в JavaScript.
+    private val telegram = LoginVault(host, "telegram")
+    @Command
+    fun telegramVault(invoke: Invoke) {
+        try {
+            val args = invoke.getArgs()
+            val result = JSObject()
+            when (args.getString("mode")) {
+                "read" -> result.put("config", telegram.read() ?: JSONObject())
+                "write" -> {
+                    val config = args.getJSONObject("config")
+                    telegram.save(config)
+                    TelegramService.sync(host,config)
+                }
+                "delete" -> {
+                    TelegramService.sync(host,null)
+                    telegram.forget()
+                    LoginVault(host,"telegram_cursor").forget()
+                }
+                else -> error("mode")
+            }
+            invoke.resolve(result)
+        } catch (_: Exception) {
+            invoke.reject("Ошибка хранилища Telegram")
+        }
+    }
+    // Нативный обмен по идентификатору системного выбора, без передачи пути в WebView.
+    @Command
+    fun telegramFile(invoke: Invoke) {
+        worker.execute {
+            try {
+                val args = invoke.getArgs()
+                if (args.has("id")) {
+                    invoke.resolve(JSObject(files.upload(args.getString("id")).toString()))
+                } else {
+                    files.prepareSave(files.decode(args,args))
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/octet-stream"
+                        putExtra(Intent.EXTRA_TITLE,args.getString("name"))
+                    }
+                    host.runOnUiThread { startActivityForResult(invoke,intent,"chatSaved") }
+                }
+            } catch (_: Exception) { invoke.reject("Ошибка файла Telegram. Лимит 8 МиБ.") }
+        }
+    }
+
+    @Command
+    fun telegramPermission(invoke: Invoke) {
+        host.runOnUiThread {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                host.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                requestPermissionForAlias("alerts",invoke,"telegramAllowed")
+            else telegramAllowed(invoke)
+        }
+    }
+    @PermissionCallback
+    fun telegramAllowed(invoke: Invoke) {
+        if (ChatAlerts(host).allowed()) invoke.resolve(JSObject())
+        else invoke.reject("Разрешите уведомления PIM Chat в Android")
+    }
     private val files = ChatFiles(host)
     private val audio = VoiceInput()
     private val active get() = ChatLink.active
@@ -128,6 +235,11 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
     // В WebView возвращаются только открытые параметры подключения.
     private fun metadata(entry: JSONObject) = JSObject().apply {
         for (key in listOf("ip","port","user","internal")) put(key,entry.get(key))
+        put("https",entry.optBoolean("https"))
+        put("ca",entry.optString("ca",""))
+        if (entry.optString("ca","").isNotEmpty()) put("fingerprint",java.security.MessageDigest.getInstance("SHA-256")
+            .digest(android.util.Base64.decode(entry.getString("ca"),android.util.Base64.DEFAULT)).joinToString("") { "%02x".format(it) })
+        put("direct",entry.optBoolean("direct"))
     }
 
     @Command
@@ -160,13 +272,53 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
     // Конфигурацию сохраняем только после успешного входа. Не передаём ключ в JS и журнал.
     @Command
     fun connect(invoke: Invoke) {
-        // При ручной смене туннеля старая служба не должна использовать новый маршрут.
-        ChatService.stop(host,true)
         val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             type = "*/*"
             addCategory(Intent.CATEGORY_OPENABLE)
         }
         startActivityForResult(invoke, pick, "picked")
+    }
+
+    @Command
+    fun scanServer(invoke: Invoke) = scanWireGuard(invoke)
+
+    @Command
+    fun scanWireGuard(invoke: Invoke) {
+        try {
+            val scan = ScanOptions().setCaptureActivity(WireGuardScanner::class.java)
+                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setPrompt(if (invoke.command == "scanServer") "Наведите камеру на QR-код PIM Server" else "Наведите камеру на QR-код WireGuard")
+                .setBarcodeImageEnabled(false).setBeepEnabled(false)
+                .createScanIntent(host)
+            startActivityForResult(invoke, scan, "scanned")
+        } catch (_: Exception) { invoke.reject("Не удалось открыть камеру") }
+    }
+
+    @ActivityCallback
+    fun scanned(invoke: Invoke, result: ActivityResult) {
+        val text = result.data?.getStringExtra("SCAN_RESULT")
+        if (result.resultCode != Activity.RESULT_OK || text.isNullOrBlank()) {
+            if (host.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+                invoke.reject("Для чтения QR-кода разрешите доступ к камере в настройках Android.")
+            else invoke.resolve(JSObject().apply { put("cancelled",true) })
+            return
+        }
+        if (invoke.command == "scanServer") {
+            try {
+                val obj = JSONObject(text)
+                val ca = obj.optString("ca","")
+                val hash = if (ca.isEmpty()) "Системные сертификаты" else java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(ChatLink.root(ca).encoded).joinToString("") { "%02x".format(it) }
+                invoke.resolve(JSObject().apply {
+                    put("ip",obj.getString("host"))
+                    put("port",obj.getInt("port"))
+                    put("ca",ca)
+                    put("fingerprint",hash)
+                })
+            } catch (_:Exception) { invoke.reject("Проверьте QR-код сервера PIM и срок сертификата") }
+            return
+        }
+        worker.execute { importTunnel(invoke,"QR-код WireGuard") { text } }
     }
 
     @ActivityCallback
@@ -175,7 +327,7 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
         if (result.resultCode != Activity.RESULT_OK || uri == null || uri.scheme != "content")
             return invoke.reject("Файл не выбран")
         worker.execute {
-            try {
+            importTunnel(invoke,"файл WireGuard .conf") {
                 val input = host.contentResolver.openInputStream(uri) ?: error("file")
                 val bytes = ByteArray(65537)
                 var n = 0
@@ -187,21 +339,27 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
                     }
                 }
                 require(n < bytes.size)
-                // Игнорируем списки приложений из файла, VPN только для PIM.
-                val config = String(bytes, 0, n, Charsets.UTF_8).removePrefix("\uFEFF")
-                    .lineSequence().filterNot {
-                        it.substringBefore('=').trim().lowercase() in listOf("includedapplications", "excludedapplications")
-                    }.joinToString("\n") {
-                        if (it.substringBefore('#').trim().equals("[Interface]", true))
-                            "[Interface]\nIncludedApplications = " + host.packageName else it
-                    }
-                pending = Config.parse(config.byteInputStream())
-                require(pending!!.peers.isNotEmpty())
-                authorize(invoke)
-            } catch (_: Exception) {
-                pending = null
-                invoke.reject("Проверьте файл WireGuard .conf")
+                String(bytes, 0, n, Charsets.UTF_8)
             }
+        }
+    }
+
+    private fun importTunnel(invoke: Invoke, source: String, read: () -> String) {
+        try {
+            // Списки приложений из файла и QR игнорируем. VPN только для PIM.
+            val config = read().removePrefix("\uFEFF").lineSequence().filterNot {
+                it.substringBefore('=').trim().lowercase() in listOf("includedapplications", "excludedapplications")
+            }.joinToString("\n") {
+                if (it.substringBefore('#').trim().equals("[Interface]", true))
+                    "[Interface]\nIncludedApplications = " + host.packageName else it
+            }
+            val profile = Config.parse(config.byteInputStream())
+            require(profile.peers.isNotEmpty() && profile.getInterface().includedApplications == setOf(host.packageName))
+            pending = profile
+            authorize(invoke)
+        } catch (_: Exception) {
+            pending = null
+            invoke.reject("Проверьте $source")
         }
     }
 
@@ -227,6 +385,7 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
             try {
                 val profile = requireNotNull(pending)
                 require(profile.getInterface().includedApplications == setOf(host.packageName))
+                if (invoke.command != "restore") ChatService.stop(host,true)
                 ChatLink.connect(host,profile)
                 if (invoke.command == "restore") invoke.resolve(metadata(requireNotNull(vault.read())))
                 else invoke.resolve(JSObject())
@@ -339,7 +498,7 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
     @Command
     fun probe(invoke: Invoke) = exchange(invoke, true)
 
-    // У теста и чата один путь через VPN. Проверяем сеть заново на каждом шаге,
+    // У теста и чата один режим подключения. Проверяем сеть заново на каждом шаге,
     // потому что Android может сменить её между двумя вызовами.
     private fun exchange(invoke: Invoke, testing: Boolean) {
         worker.execute {
@@ -355,15 +514,18 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
                 if (testing) require(stage in setOf("vpn", "route", "tcp", "http"))
                 val ip = args.getString("ip")
                 val port = args.getInt("port")
-                val net = ChatLink.network(host,ip,port,args.getBoolean("internal"),stage=="vpn")
+                val direct = args.optBoolean("direct")
+                val https = args.optBoolean("https")
+                val ca = args.optString("ca","")
+                val net = ChatLink.network(host,ip,port,args.getBoolean("internal"),direct,https,stage=="vpn")
                 if (stage == "vpn" || stage == "route") return@execute invoke.resolve(JSObject())
                 if (stage == "tcp") {
-                    net.socketFactory.createSocket().use { it.connect(InetSocketAddress(ip, port), 6000) }
+                    net.socketFactory.createSocket().use { it.connect(InetSocketAddress(net.getByName(ip), port), 6000) }
                     return@execute invoke.resolve(JSObject())
                 }
                 val download = invoke.command == "saveChat" || invoke.command == "showChat"
                 val upload = args.has("pickedId") && !testing
-                val conn = ChatLink.connection(net,ip,port,download || upload)
+                val conn = ChatLink.connection(net,ip,port,https,ca,download || upload)
                 try {
                     // Сохраняем исходную строку JSON без повторного разбора полей
                     // Android. Длина запроса задаётся в байтах UTF-8.
@@ -424,6 +586,7 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
                                 try {
                                     val entry = saved ?: JSONObject(json).put("ip",ip).put("port",port)
                                         .put("internal",args.getBoolean("internal"))
+                                        .put("direct",direct).put("https",https).put("ca",ca)
                                     if (!entry.has("stream")) {
                                         val persist = saved != null || args.optBoolean("remember")
                                         entry.put("stream",java.util.UUID.randomUUID().toString()).put("persistent",persist)
@@ -445,21 +608,25 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
                             invoke.resolve(reply)
                         }
                         401 -> invoke.reject("PIM_HTTP_401")
+                        403 -> invoke.reject("PIM_REVOKED")
+                        429 -> invoke.reject("Слишком много попыток. Подождите минуту.")
                         422 -> invoke.reject("Проверьте версию сервера. Для вложений нужен pim-server 0.8.12")
                         404 -> invoke.reject("API /v1 не найден. Проверьте порт сервера сообщений")
                         400 -> invoke.reject("Проверьте получателя и текст сообщения")
                         else -> invoke.reject("Ошибка сервера HTTP " + conn.responseCode)
                     }
                 } finally { conn.disconnect() }
+            } catch (_: javax.net.ssl.SSLException) {
+                invoke.reject("Ошибка TLS. Проверьте адрес, срок сертификата и доверенный центр PIM.")
             } catch (e: ChatLink.Unavailable) {
-                invoke.reject(e.message ?: "Нет VPN")
+                invoke.reject(e.message ?: "Сеть недоступна")
             } catch (_: SocketTimeoutException) {
-                invoke.reject("Истекло время ожидания. Проверьте туннель, доступность сервера и брандмауэр.")
+                invoke.reject("Истекло время ожидания. Проверьте сеть, доступность сервера и брандмауэр.")
             } catch (_: NoRouteToHostException) {
-                invoke.reject("Узел недоступен. Проверьте маршрутизацию VPN и обратный маршрут.")
+                invoke.reject("Узел недоступен. Проверьте маршрут к серверу и обратный маршрут.")
             } catch (_: ConnectException) {
                 invoke.reject("Не удалось подключиться. Проверьте запуск pim-server, адрес прослушивания и порт.")
-            } catch (_: Exception) { invoke.reject("Сервер недоступен. Проверьте VPN, адрес и порт") }
+            } catch (_: Exception) { invoke.reject("Сервер недоступен. Проверьте сеть, адрес и порт") }
         }
     }
 }

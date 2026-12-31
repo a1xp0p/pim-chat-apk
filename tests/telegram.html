@@ -1,0 +1,55 @@
+<!doctype html><meta charset="utf-8"><button id="telegram">Telegram</button><output id="result">WAIT</output>
+<script>
+const $=id=>document.getElementById(id);
+function element(parent,tag,text){const item=document.createElement(tag);item.textContent=text;parent.append(item);return item}
+// Только фиктивные данные. Сеть и хранилище телефона в тесте не используются.
+let receive=[],sent="",polls=[],downloaded="",read="",attached="";
+async function request(action,data){
+ if(action==="pickChat")return {id:"local",name:"file.txt"};
+ if(action==="discardChat")return {};
+ if(action!=="telegram")throw Error("transport");
+ switch(data.op){
+ case "routeStatus":return {active:["DC4 · WSS"]};
+ case "routeList":return {dc:4,routes:["WSS"]};
+ case "routeTest":return {error:"Нет ответа",ms:500};
+ case "settings":return {configured:true,owner:"1",receive,proxy:true};
+ case "dialogs":return {dialogs:[{kind:"Группы",name:"Клуб",peer:"-3",unread:2},{kind:"Новости",name:"Лента",peer:"-4",unread:7}]};
+ case "filter":receive=data.receive;return {};
+ case "poll":polls.push(data.peer);return {rows:[{body:"<b>Текст</b>",at:12,incoming:true,unread:true,remote:"41",file:{name:"photo.jpg"}}]};
+ case "read":read=data.remote;return {};
+ case "download":downloaded=data.remote;return {};
+ case "send":sent=data.body;attached=data.file;return {ids:["42"]};
+ }
+ throw Error(data.op)
+}
+</script>
+<script src="../ui/telegram-routes.js"></script>
+<script src="../ui/telegram.js"></script>
+<script>
+(async()=>{
+ const wait=()=>new Promise(resolve=>setTimeout(resolve,10));
+ $("telegram").click();await wait();
+ const panel=$("tgPanel"),find=s=>[...panel.querySelectorAll("button")].find(b=>b.textContent.includes(s));
+ if(!find("Лента").disabled||polls.length)throw Error("Получение до выбора");
+ panel.querySelector("input[type=checkbox]").click();await wait();
+ if(receive.join()!=="-3"||!find("Лента").disabled)throw Error("Отбор");
+ if($("telegram").textContent!=="Telegram · 2")throw Error("Счётчик");
+ find("Клуб").click();await wait();
+ if(polls.join()!=="-3"||panel.querySelector("article b"))throw Error("История");
+ find("photo.jpg").click();await wait();
+ if(downloaded!=="41"||read!=="41")throw Error("Получение файла");
+ find("Прикрепить").click();await wait();
+ const draft=panel.querySelector("textarea");draft.value="Тест";
+ draft.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
+ if(sent)throw Error("Enter");
+ find("Отправить").click();await wait();
+ if(sent!=="Тест"||draft.value||attached!=="local")throw Error("Отправка");
+ if(!panel.textContent.includes("DC4"))throw Error("Индикатор");
+ find("← Чаты").click();await wait();
+ find("Настройки").click();await wait();
+ panel.querySelector("details:last-of-type").open=true;await wait();
+ find("Проверить").click();await wait();
+ if(!panel.textContent.includes("Нет ответа · 500 мс"))throw Error("Диагностика");
+ panel.close();$("result").textContent="OK";
+})().catch(e=>$("result").textContent=String(e))
+</script>

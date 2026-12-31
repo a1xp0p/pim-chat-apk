@@ -10,6 +10,19 @@ if (!$gradle.Contains('com.wireguard.android')) {
     $gradle.Replace('compileSdk = 37','compileSdk = 36').Replace('dependencies {', 'dependencies {
     implementation("com.wireguard.android:tunnel:1.0.20260102")').Replace('enable = true','enable = false').Replace('targetSdk = 37','targetSdk = 35') | Set-Content "$app/build.gradle.kts" -Encoding utf8
 }
+$gradle = Get-Content "$app/build.gradle.kts" -Raw
+if (!$gradle.Contains('zxing-android-embedded')) {
+    $gradle.Replace('dependencies {','dependencies {
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")') | Set-Content "$app/build.gradle.kts" -Encoding utf8
+}
+$xml = Get-Content "$main/AndroidManifest.xml" -Raw
+if (!$xml.Contains('.WireGuardScanner')) {
+    $xml.Replace('<application','<uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <application').Replace('</application>','    <activity android:name=".WireGuardScanner" android:exported="false"
+            android:theme="@style/zxing_CaptureTheme" android:stateNotNeeded="true" />
+    </application>') | Set-Content "$main/AndroidManifest.xml" -Encoding utf8
+}
 $xml = Get-Content "$main/AndroidManifest.xml" -Raw
 if (!$xml.Contains('ACCESS_NETWORK_STATE')) {
     $xml.Replace('<application','<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -32,11 +45,22 @@ if (!$xml.Contains('.ChatService')) {
             android:stopWithTask="false" android:foregroundServiceType="remoteMessaging" />
     </application>') | Set-Content "$main/AndroidManifest.xml" -Encoding utf8
 }
+$xml = Get-Content "$main/AndroidManifest.xml" -Raw
+if (!$xml.Contains('REQUEST_INSTALL_PACKAGES')) {
+    $xml.Replace('<application','<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application') | Set-Content "$main/AndroidManifest.xml" -Encoding utf8
+}
+$xml = Get-Content "$main/AndroidManifest.xml" -Raw
+if (!$xml.Contains('.TelegramService')) {
+    $xml.Replace('</application>','    <service android:name=".TelegramService" android:exported="false"
+            android:stopWithTask="false" android:foregroundServiceType="remoteMessaging" />
+    </application>') | Set-Content "$main/AndroidManifest.xml" -Encoding utf8
+}
 Copy-Item android/*.kt "$main/java/ru/pim/chat/"
 Copy-Item android/chat_notice.xml "$main/res/drawable/"
 Copy-Item android/pim.xml "$main/res/drawable/"
 
-# HTTP нужен API pim-server. PimPlugin перед каждым запросом проверяет VPN и привязывает соединение к нему.
+# HTTP нужен API pim-server. ChatLink проверяет выбранный режим и привязывает запрос к сети.
 (Get-Content "$app/build.gradle.kts" -Raw).Replace('["usesCleartextTraffic"] = "false"', '["usesCleartextTraffic"] = "true"') | Set-Content "$app/build.gradle.kts" -Encoding utf8
 
 # Без явных свойств шаблон Gradle подставляет 1.0 даже при версии Cargo 0.x.

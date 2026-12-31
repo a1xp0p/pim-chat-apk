@@ -18,6 +18,9 @@ private class Account(entry: JSONObject, @Volatile var token: String, after: Lon
     val ip = entry.getString("ip")
     val port = entry.getInt("port")
     val internal = entry.getBoolean("internal")
+    val https = entry.optBoolean("https")
+    val ca = entry.optString("ca","")
+    val direct = entry.optBoolean("direct")
     val saved = entry.optBoolean("persistent")
     val cursor = MessageCursor(user,after)
     @Volatile var lastWindowSync = 0L
@@ -165,16 +168,21 @@ class ChatService : Service() {
         }
     }
 
-    private class Unauthorized : Exception()
+    private open class Unauthorized : Exception()
+    private class Revoked : Unauthorized()
 
     private fun post(a: Account, body: JSONObject): JSONObject {
         check(enabled && account === a && instance === this)
-        val network = ChatLink.network(this,a.ip,a.port,a.internal)
-        val conn = ChatLink.connection(network,a.ip,a.port)
+        val network = ChatLink.network(this,a.ip,a.port,a.internal,a.direct,a.https)
+        val conn = ChatLink.connection(network,a.ip,a.port,a.https,a.ca)
         try {
             val data = body.toString().toByteArray()
             conn.setFixedLengthStreamingMode(data.size)
             conn.outputStream.use { it.write(data) }
+            if (conn.responseCode == 403) {
+                if (a.saved) LoginVault(this).forgetStream(a.id)
+                throw Revoked()
+            }
             if (conn.responseCode == 401) throw Unauthorized()
             check(conn.responseCode == 200)
             return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -208,7 +216,7 @@ class ChatService : Service() {
         val reply = try {
             post(a,JSONObject().put("op","sync").put("after",a.cursor.after).put("token",token))
         } catch (e: Unauthorized) {
-            if (!a.saved || renewing) throw e
+            if (!a.saved || renewing || e is Revoked) throw e
             a.token = ""
             return true
         }

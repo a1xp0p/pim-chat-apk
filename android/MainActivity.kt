@@ -10,6 +10,11 @@ class MainActivity : TauriActivity() {
     override fun onResume() {
         super.onResume()
         ChatService.visibility(true)
+        // После остановки процесса восстанавливаем только ранее включённую
+        // доставку. Запрашивать разрешение можно лишь по кнопке в настройках.
+        runCatching { LoginVault(this,"telegram").read() }.getOrNull()?.let { cfg ->
+            if (cfg.optBoolean("background")) runCatching { TelegramService.sync(this,cfg) }
+        }
     }
 
     override fun onPause() {

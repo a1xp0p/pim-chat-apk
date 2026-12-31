@@ -63,4 +63,10 @@ class ChatAlerts(private val context: Context) {
         manager.notify(if (test) 103 else INBOX_ID,notice.build())
     }
     fun clear() = manager.cancel(INBOX_ID)
+
+    // Уведомления Telegram не содержат имён собеседников или текста.
+    fun telegram(count: Int, silent: Boolean): Notification = base(MESSAGES)
+        .setContentTitle("PIM · Telegram").setContentText("Непрочитанных сообщений — $count")
+        .setNumber(count).setAutoCancel(true).setOnlyAlertOnce(silent)
+        .setCategory(Notification.CATEGORY_MESSAGE).build()
 }
