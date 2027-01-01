@@ -65,6 +65,11 @@ final class ChatController: UIViewController, WKNavigationDelegate, WKScriptMess
 
     func handle(_ action: String, _ args: JSON) async throws -> Any {
         switch action {
+#if CI_SMOKE
+        case "smoke":
+            let file = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("result")
+            try (args["result"] as? String ?? "FAIL").write(to:file,atomically:true,encoding:.utf8)
+#endif
         case "version":
             let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
             return "PIM Chat \(version) · iOS"

@@ -137,6 +137,9 @@ final class Transport: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         request.setValue("application/json", forHTTPHeaderField:"Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject:body)
         let config = URLSessionConfiguration.ephemeral
+#if CI_SMOKE
+        config.protocolClasses = [Mock.self]
+#endif
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil

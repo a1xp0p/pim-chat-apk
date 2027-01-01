@@ -16,8 +16,8 @@ xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -O -target arm64-
   -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -module-name PIMChat \
   -Xlinker -no_adhoc_codesign -Xlinker -rpath -Xlinker /usr/lib/swift \
   ios/App.swift ios/Server.swift -o "$app/PIMChat"
-xcrun lipo -verify_arch arm64 "$app/PIMChat"
-xcrun vtool -show-build "$app/PIMChat" | grep 'platform IOS$'
+xcrun lipo "$app/PIMChat" -verify_arch arm64
+xcrun vtool -show-build "$app/PIMChat" | grep -E 'platform +IOS *$'
 cd build/ios
 ipa="PIM-Chat-$version-unsigned.ipa"
 zip -q -X -r -FS "$ipa" Payload
