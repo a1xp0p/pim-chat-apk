@@ -1,4 +1,6 @@
-# PIM Chat для Android
+# PIM Chat для Android и iOS
+
+[Тестовая версия для iPhone и установка IPA с Windows](docs/IOS.md). Ниже описана Android-версия.
 
 ## Мобильный ИИ · в разработке
 
