@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="calls.css">
 <script defer src="calls.js"></script>
 <script defer src="app.js"></script>
+<script defer src="assistant.js"></script>
 <script defer src="telegram-routes.js"></script>
 <script defer src="telegram.js"></script>
 <header>
@@ -93,6 +94,7 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M3 3h16q2 0 2 2v12q0 2-2 2H8l-5 3Z"/><path stroke="#00875b" d="M8 11h8m-4-4v8"/></svg>
   </button>
   <nav aria-label="Разделы">
+    <button id="pimAgent" aria-haspopup="dialog"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 3ZM19 2v6m-3-3h6"/></svg></span>PIM</button>
     <button id="chats" aria-current="page"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v14H8l-5 3Z M7 9h10M7 13h6"/></svg><b id="total" hidden></b></span>Чаты</button>
     <button id="contacts"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 6 0 0 1 14 0M16 5a4 4 0 0 1 0 7m2 3q4 1 4 5"/></svg></span>Контакты</button>
     <button id="preferences"><span></span>Настройки</button>
@@ -110,4 +112,11 @@
 </footer>
 </div>
 </div>
+<dialog id="agentChat" aria-labelledby="agentTitle">
+  <header><button id="agentBack" aria-label="Назад">←</button><div><strong id="agentTitle">PIM</strong><small>ИИ на вашем компьютере</small></div></header>
+  <main id="agentHistory"></main>
+  <small id="agentStatus" role="status"></small>
+  <footer><textarea id="agentDraft" rows="2" maxlength="4000" placeholder="Напишите PIM…" aria-label="Сообщение для ИИ"></textarea>
+    <button class="primary" id="agentSend" aria-label="Отправить">➤</button></footer>
+</dialog>
 </html>

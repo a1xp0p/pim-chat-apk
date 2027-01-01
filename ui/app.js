@@ -379,6 +379,9 @@ async function autoLogin() {
 $("retryLogin").onclick = autoLogin;
 
 function leave() {
+  $("agentChat").close();
+  $("agentHistory").replaceChildren();
+  $("agentDraft").value = "";
   cancelVoice();
   request("discardChat",{id:""}).catch(()=>{});
   const s = session;
@@ -420,6 +423,7 @@ $("exit").onclick = $("forget").onclick = async () => {
 $("back").onclick = () => openChat(null);
 window.pimBack = () => {
   if (calls.back()) return true;
+  if ($("agentChat").open) { $("agentChat").close(); return true; }
   if ($("serverTrust")) { $("serverTrust").close(); return true; }
   if ($("tgPanel")) { $("tgPanel").close(); return true; }
   if (!$("settings").hidden) { settings(false); return true; }
@@ -897,6 +901,10 @@ $("send").onclick = async () => {
   }
 };
 document.onkeydown = e => {
+  if ($("agentChat").open) {
+    if (e.key === "Enter" && e.ctrlKey && !e.isComposing) { e.preventDefault(); $("agentSend").click(); }
+    return;
+  }
   if (!$("settings").hidden) {
     if (e.key === "Escape") settings(false);
     if (e.key === "Enter" && e.target === $("ip")) $("port").focus();
