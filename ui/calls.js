@@ -114,9 +114,9 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
  }
  function buttons(parent,s,to){
   if(!enabled||!s)return;
-  const unavailable=()=>document.getElementById('callUnavailable').showModal();
-  icon(button(parent,'Позвонить',unavailable),'phone','Позвонить');
-  icon(button(parent,'Видео',unavailable),'video','Видеозвонок')
+  // Личный звонок и конференция используют один сеанс PIM и выбранный адресат.
+  icon(button(parent,'Позвонить',()=>begin(s,to,false)),'phone','Позвонить');
+  icon(button(parent,'Видео',()=>begin(s,to,true)),'video','Видеозвонок')
  }
  function media(tag,stream,muted=false){
   const v=document.createElement(tag);v.autoplay=true;v.playsInline=true;v.muted=muted;v.srcObject=stream;
@@ -178,7 +178,22 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
  }
  async function connect(c){
   c.pc?.close();grid.replaceChildren();c.tiles.clear();box.classList.remove('pcVideo');c.applied=null;c.previous=new Map();
-  const pc=c.pc=new RTCPeerConnection({bundlePolicy:'max-bundle',iceServers:[]});
+  // Сервер отдаёт временный пароль только при входе в комнату. При повторном
+  // offer сохраняем его в объекте звонка. ICE проверяет UDP и резервные пути.
+  c.iceServers??=c.room.iceServers||[];
+  c.route='';
+  const options={bundlePolicy:'max-bundle',iceServers:c.iceServers};
+  try{c.pc=new RTCPeerConnection(options)}
+  catch(e){
+   // Ошибка разбора резервного адреса в старом WebView не должна отключать прямые звонки.
+   if(!c.iceServers.length)throw e;
+   c.pc=new RTCPeerConnection({...options,iceServers:[]})
+  }
+  const pc=c.pc;
+  c.relayReady=false;
+  pc.addEventListener('icecandidate',e=>{
+   if(pc===c.pc&&e.candidate?.type==='relay')c.relayReady=true
+  });
   c.lastStats=null;
   c.trace?.watch(pc);
   c.connectAt=Date.now();
@@ -218,9 +233,13 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
  async function adapt(c){
   const stats=await c.pc.getStats();if(active!==c)return;
   c.lastStats=stats;
+  // При смене сети в статистике могут оставаться несколько номинированных пар.
+  const selected=[...stats.values()].find(v=>v.type==='transport'&&v.selectedCandidatePairId)?.selectedCandidatePairId;
   let loss=0,rtt=0,jitter=0,kbps=0;
   for(const v of stats.values()){
-   if(v.type==='candidate-pair'&&v.state==='succeeded'&&v.nominated){
+   if(v.type==='candidate-pair'&&v.state==='succeeded'&&(selected?v.id===selected:v.nominated)){
+    const local=stats.get(v.localCandidateId);
+    if(local)c.route=local.candidateType==='relay'?(local.relayProtocol==='tls'||local.url?.startsWith('turns:')?'TURN TLS':'TURN TCP'):'UDP';
     rtt=Math.round((v.currentRoundTripTime||0)*1000);kbps=(v.availableOutgoingBitrate||0)/1000
    }
    if(v.type==='remote-inbound-rtp')loss=Math.max(loss,v.fractionLost||0);
@@ -240,7 +259,7 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
   const live=state==='connected'&&!!c.room.answered;
   c.showTime();box.classList.toggle('pcLive',live);
   info(state!=='connected'?'Соединение…':live?'':'Вызов…');
-  el('.pcStats').textContent=(q>=2&&!c.picture&&!c.room.people.some(p=>p.video)?'Голос':['Экономия','Голос','Видео 240p','Видео HD'][q])+' · RTT '+rtt+' мс · потери '+Math.round(loss*100)+'% · джиттер '+jitter+' мс'+(kbps?' · '+Math.round(kbps)+' Кбит/с':'');
+  el('.pcStats').textContent=(q>=2&&!c.picture&&!c.room.people.some(p=>p.video)?'Голос':['Экономия','Голос','Видео 240p','Видео HD'][q])+(c.route?' · '+c.route:'')+(c.route==='UDP'&&c.iceServers.length?(c.relayReady?' · резерв TURN доступен':c.pc.iceGatheringState==='complete'?' · нет резерва TURN':''):'')+' · RTT '+rtt+' мс · потери '+Math.round(loss*100)+'% · джиттер '+jitter+' мс'+(kbps?' · '+Math.round(kbps)+' Кбит/с':'');
   if(c.applied===q)return;
   for(const sender of [c.audio,c.video]){
    const p=sender.getParameters(),e=p.encodings?.[0];if(!e)continue;
@@ -267,7 +286,7 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
      try{c.trace.stats(await c.pc.getStats());c.lastStats=null}catch{c.trace.log('NoStats')}
      if(active!==c)return;
     }
-    if(++c.retry>3){c.trace?.log('Timeout');await leave(c);failed('Не удалось установить медиасвязь. Проверьте UDP и VPN.');return}
+    if(++c.retry>3){c.trace?.log('Timeout');await leave(c);failed('Не удалось установить медиасвязь. Проверьте доступность UDP или TURN на сервере.');return}
     c.trace?.log('Retry',c.retry);
     info('Восстанавливаем соединение…');await connect(c)
    }else{

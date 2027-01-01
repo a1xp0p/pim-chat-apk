@@ -7,7 +7,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await p.addInitScript(()=>{
    window.sent=[];
    window.__TAURI__={core:{invoke:async(op,args)=>{
-    if(op==='version')return 'PIM Chat 2.0.16';
+    if(op==='version')return 'PIM Chat 2.0.17';
     if(args?.action==='post'){
      const body=JSON.parse(args.data.body);
      if(body.op==='calllog'){sent.push(body);if(sent.length===1)throw Error('offline');return {received:true}}

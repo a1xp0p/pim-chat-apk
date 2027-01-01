@@ -8,15 +8,16 @@ await p.addInitScript(()=>window.__TAURI__={core:{invoke:()=>new Promise(()=>{})
 await p.goto(require('url').pathToFileURL(process.cwd()+'/ui/index.html').href);
 await p.evaluate(()=>{
  const s={user:'alice',chats:new Map()};window.attempts=0;
+ navigator.mediaDevices.getUserMedia=async()=>{attempts++;throw new DOMException('test','NotAllowedError')};
  const demo=pimCalls(()=>attempts++,()=>attempts++,document.body,true);
  demo.update(s,[]);demo.buttons(document.querySelector('#callActions'),s,'bob');
 });
 assert.equal(await p.locator('#telegram').count(),0);
 for(const button of await p.locator('#callActions button').all()){
- await button.click();assert.equal(await p.innerText('#callUnavailable[open] p'),'функция недоступна');
- await p.click('#callUnavailable button');
+ await button.click();await p.waitForSelector('.pimCall .pcControls button:has-text("Закрыть")');
+ await p.click('.pimCall .pcControls button:has-text("Закрыть")');
 }
 assert.equal(await p.locator('#callActions button').count(),2);
-assert.equal(await p.evaluate(()=>attempts),0);assert.deepEqual(errors,[]);console.log('PASS');
+assert.equal(await p.evaluate(()=>attempts),2);assert.deepEqual(errors,[]);console.log('PASS');
 }finally{await browser.close()}
 })();
