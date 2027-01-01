@@ -10,6 +10,7 @@ const appVersion = invoke("version").then(v => {
   return v.split(" ")[2];
 });
 
+// @android
 // Сравниваем числа по порядку, чтобы 0.8.10 была новее 0.8.9.
 function newerVersion(tag, installed) {
   const parse = v => {
@@ -79,7 +80,7 @@ $("installUpdate").onclick = async () => {
 };
 $("closeUpdate").onclick = () => { $("updateNotice").hidden = true; };
 $("openReleases").onclick = () => request("openReleases").catch(() => updateNotice("Не удалось открыть браузер."));
-
+// @end
 function error(message = "") {
   $("error").hidden = !message;
   $("error").textContent = String(message);
@@ -136,13 +137,14 @@ $("https").onchange = () => {
 };
 function connectionView() {
   const secure = $("https").checked;
-  $("https").disabled = !!ca || !!session || $("vpn").disabled;
+  $("https").disabled = !!ca || !!session || $("test").disabled;
   $("trust").textContent = secure ? ca ? "Центр PIM · SHA-256 " + fingerprint : "Системные сертификаты" : "HTTP без шифрования";
   $("resetTrust").hidden = !ca || !!session;
   $("serverQr").hidden = !!session;
   const direct = $("direct").checked;
+// @android
   const label = (secure ? "HTTPS" : "HTTP") + " · " + (direct ? "Напрямую" : internal ? "WireGuard" : "VPN телефона");
-  $("direct").disabled = !!session || internal || $("vpn").disabled;
+  $("direct").disabled = !!session || internal || $("test").disabled;
   $("directWarning").hidden = !direct || secure;
   $("rememberLabel").textContent = direct ? "Запомнить вход" : "Запомнить вход и WireGuard";
   $("vpn").hidden = !!session || direct;
@@ -151,15 +153,20 @@ function connectionView() {
   $("hint").textContent = session
     ? label + " · " + session.user + ". Для смены подключения выйдите из аккаунта."
     : direct && secure ? "Укажите имя или IP из сертификата." : direct ? "Укажите локальный IP-адрес сервера." : internal ? "Для входа без VPN сначала отключите WireGuard." : "Или включите VPN на телефоне.";
+// @end
+// @ios $("remember").disabled = !secure || !!session || $("test").disabled; if (!secure) $("remember").checked = false;
+// @ios const label = secure ? "HTTPS" : "HTTP"; $("directWarning").hidden = secure; $("hint").textContent = session ? label+" · "+session.user : "Укажите адрес сервера и порт сообщений.";
   $("connectionSummary").textContent = $("ip").value.trim()
     ? $("ip").value.trim() + ":" + $("port").value + " · " + label
     : "Настроить подключение";
 }
+// @android
 $("direct").onchange = () => {
   clearReport();
   $("remember").checked = false;
   connectionView();
 };
+// @end
 function settings(open) {
   document.querySelector("header").hidden = !open && !!session && !current;
   hidePassword();
@@ -168,7 +175,10 @@ function settings(open) {
   $("back").hidden = open || !current;
   $("settingsHeading").hidden = $("settings").hidden = $("closeSettings").hidden = !open;
   $("workspace").inert = open;
+// @android
   $("delivery").hidden = !open || !session;
+// @end
+
   connectionView();
   if (open) {
     $("settings").scrollTop = 0;
@@ -182,12 +192,16 @@ $("preferences").firstElementChild.append($("gear").firstElementChild.cloneNode(
 $("preferences").onclick = $("gear").onclick = $("connectionSummary").onclick = () => settings(true);
 $("closeSettings").onclick = () => settings(false);
 function lockConnection(busy) {
-  for (const id of ["enter","serverQr","resetTrust","vpn","qr","test","forget","exit","retryLogin","user","password"]) $(id).disabled = busy;
+  for (const id of ["enter","serverQr","resetTrust","test","forget","exit","retryLogin","user","password"]) $(id).disabled = busy;
+// @android
+  $("vpn").disabled = $("qr").disabled = busy;
+// @end
   for (const id of ["ip","port","remember"]) $(id).disabled = busy || !!session;
   connectionView();
 }
+// @android
 async function tunnel(action) {
-  if (session || $("vpn").disabled) return;
+  if (session || $("test").disabled) return;
   error();
   clearReport();
   lockConnection(true);
@@ -199,7 +213,7 @@ async function tunnel(action) {
 }
 $("vpn").onclick = () => tunnel(internal ? "disconnect" : "connect");
 $("qr").onclick = () => tunnel("scanWireGuard");
-
+// @end
 // Пробелы могут быть частью пароля. Показываем предупреждение, но не меняем строку.
 $("password").oninput = () => {
   const value = $("password").value;
@@ -271,6 +285,7 @@ $("test").onclick = async () => {
       target = endpoint();
       return target.ip + ":" + target.port;
     });
+// @android
     if (!target.direct) await check("VPN", async () => {
       await probe("vpn");
       return internal ? "Встроенный WireGuard активен" : "VPN доступен приложению";
@@ -283,6 +298,7 @@ $("test").onclick = async () => {
       await probe("tcp");
       return "Порт " + target.port + " принял соединение";
     });
+// @end
     await check(target.https ? "HTTPS / TLS" : "HTTP", async () => {
       http = await probe("http");
       return "Получен ответ на POST /v1";
@@ -329,8 +345,14 @@ function begin(s,result) {
   for (const id of ["ip","port","user"]) localStorage.removeItem(id);
   session = s;
   settings(false);
+// @android
   $("delivery").open = false;
+// @end
+
+// @android
   $("deliveryStatus").textContent = "Фоновые уведомления · загрузка…";
+// @end
+
   $("login").hidden = true;
   $("forget").hidden = true;
   $("retryLogin").hidden = !s.remember;
@@ -386,8 +408,14 @@ function leave() {
   request("discardChat",{id:""}).catch(()=>{});
   const s = session;
   calls.close();$("callActions").replaceChildren();session = null;
+// @android
   $("delivery").hidden = true;
+// @end
+
+// @android
   if (s) request("notifications",{mode:"logout"}).catch(()=>{});
+// @end
+
   clearTimeout(timer);
   current = null;
   settings(false);
@@ -412,7 +440,7 @@ $("exit").onclick = $("forget").onclick = async () => {
   try {
     await request("forget");
     internal = false;
-    $("direct").checked = false;
+    $("direct").checked = $("direct").defaultChecked;
     ca=fingerprint=""; $("https").checked=true;
     $("retryLogin").hidden = $("forget").hidden = true;
     for (const id of ["ip","port","user"]) localStorage.removeItem(id);
@@ -425,7 +453,10 @@ window.pimBack = () => {
   if (calls.back()) return true;
   if ($("agentChat").open) { $("agentChat").close(); return true; }
   if ($("serverTrust")) { $("serverTrust").close(); return true; }
+// @android
   if ($("tgPanel")) { $("tgPanel").close(); return true; }
+// @end
+
   if (!$("settings").hidden) { settings(false); return true; }
   if (session && !current && ($("search").value || mode !== "all")) {
     selectList($("search").value ? mode : "all");
@@ -590,6 +621,7 @@ async function markRead() {
 }
 $("history").onscroll = markRead;
 
+// @android
 // Первый запуск службы только после последней страницы истории.
 // При возврате из системных настроек повторно проверяем разрешения.
 async function delivery(s,mode) {
@@ -613,7 +645,7 @@ $("toggleDelivery").onclick = () => delivery(session,session?.enabled ? "disable
 $("deliverySound").onclick = () => delivery(session,"sound");
 $("deliveryTest").onclick = () => delivery(session,"test");
 $("deliveryBattery").onclick = () => delivery(session,"battery");
-
+// @end
 // Догружаем только пропущенный участок. Не сдвигаем основной курсор до
 // получения всех страниц, иначе сбой сети оставит пробел в истории.
 async function previousMessages(s,r,request){
@@ -679,7 +711,10 @@ async function sync(s) {
     s.ready = true;
     if (!r.more && !s.loaded && !document.hidden) {
       s.loaded = true;
+// @android
       delivery(s,"start");
+// @end
+
     }
     // Успешная синхронизация завершает восстановление. Следующий перезапуск
     // сервера снова разрешит одну попытку входа вместо бесконечного цикла.
@@ -725,7 +760,12 @@ async function sync(s) {
 }
 document.onvisibilitychange = () => {
   if (document.hidden) { hidePassword(); cancelVoice(); }
-  else { delivery(session,"start"); sync(session); checkUpdates(); }
+  else {
+    sync(session);
+// @android
+    delivery(session,"start"); checkUpdates();
+// @end
+  }
 };
 
 // В памяти интерфейса только имя и одноразовый идентификатор Android.
@@ -820,6 +860,7 @@ function fileActions(s,m,bubble) {
   photoObserver.observe(button);
 }
 
+// @android
 // Результат позднего распознавания не должен попасть в другую переписку.
 let speech=null;
 function cancelVoice() {
@@ -869,6 +910,8 @@ $("voice").onclick=async()=>{
   } catch(e) { if (speech===job) error(e); }
   finally { if (speech===job) cancelVoice(); }
 };
+// @end
+// @ios const speech = null; function cancelVoice() {}
 $("draft").oninput = () => { current.draft = $("draft").value; };
 // В старых WebView randomUUID недоступен. Формируем UUID v4 из системных случайных байтов.
 function messageId() {
@@ -923,5 +966,10 @@ document.onkeydown = e => {
   }
 };
 autoLogin();
+// @android
 checkUpdates();
+// @end
+
+// @android
 setInterval(() => checkUpdates(),3600000);
+// @end

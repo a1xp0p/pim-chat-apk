@@ -1,0 +1,32 @@
+name: iOS IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios-build, main]
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'ios/**'
+      - 'ui/**'
+      - 'icons/icon.png'
+      - 'Cargo.toml'
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Build unsigned iPhone app
+        run: bash ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PIM-Chat-iPhone-unsigned
+          path: |
+            build/ios/*.ipa
+            build/ios/*.sha256
+          if-no-files-found: error
+          retention-days: 30
