@@ -14,6 +14,11 @@ import android.provider.Settings
 class ChatAlerts(private val context: Context) {
     companion object {
         const val MESSAGES = "pim.messages"
+        const val CALLS = "pim.calls"
+        private const val CALL_ID = 106
+        private var invitation: String? = null
+        @Volatile var ringingUntil = 0L
+            private set
         const val SERVICE_ID = 101
         private const val STATUS = "pim.connection"
         private const val INBOX_ID = 102
@@ -35,11 +40,25 @@ class ChatAlerts(private val context: Context) {
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            enableVibration(true)
+        })
+        manager.createNotificationChannel(NotificationChannel(CALLS,"Входящие звонки",
+            NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(Settings.System.DEFAULT_RINGTONE_URI,AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
+            enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         })
     }
 
     fun allowed() = manager.areNotificationsEnabled() &&
         manager.getNotificationChannel(MESSAGES).importance != NotificationManager.IMPORTANCE_NONE
+
+    fun callsAllowed() = manager.areNotificationsEnabled() &&
+        manager.getNotificationChannel(CALLS).importance != NotificationManager.IMPORTANCE_NONE
+
+    fun banners(channel: String) = manager.getNotificationChannel(channel).importance >= NotificationManager.IMPORTANCE_HIGH
+    fun fullScreen() = android.os.Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()
 
     fun audible() = allowed() && manager.getNotificationChannel(MESSAGES).let {
         it.importance >= NotificationManager.IMPORTANCE_DEFAULT && it.sound != null
@@ -58,17 +77,31 @@ class ChatAlerts(private val context: Context) {
     fun alert(test: Boolean = false) {
         if (!allowed()) return
         val notice = base(MESSAGES).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentText(if (test) "Проверка звука PIM Chat" else "Есть новые сообщения")
         if (test) notice.setTimeoutAfter(8000)
         manager.notify(if (test) 103 else INBOX_ID,notice.build())
     }
-    fun incoming(ring:Boolean){
-        if(!ring){manager.cancel(106);return}
-        if(allowed())manager.notify(106,base(MESSAGES).setContentText("Входящий звонок PIM")
-            .setCategory(Notification.CATEGORY_CALL).setOnlyAlertOnce(true).setAutoCancel(true)
-            .setTimeoutAfter(16000).build())
+    fun incoming(id: String?) = synchronized(Companion) {
+        if (id != null && id == invitation) return@synchronized
+        if (invitation != null || id == null) silence()
+        invitation = null
+        if (id == null || !callsAllowed()) return@synchronized
+        val screen = PendingIntent.getActivity(context,1,Intent(context,IncomingActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val notice = base(CALLS).setContentText("Входящий звонок PIM")
+            .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_CALL)
+            .setOngoing(true).setTimeoutAfter(45000)
+        if (fullScreen()) notice.setFullScreenIntent(screen,true)
+        invitation = id
+        ringingUntil = android.os.SystemClock.elapsedRealtime() + 45000
+        manager.notify(CALL_ID,notice.build().apply { flags = flags or Notification.FLAG_INSISTENT })
     }
-    fun clear() {manager.cancel(INBOX_ID); manager.cancel(106)}
+    fun silence() = synchronized(Companion) {
+        ringingUntil = 0L
+        manager.cancel(CALL_ID)
+    }
+    fun clear() {manager.cancel(INBOX_ID); incoming(null)}
 
     // Уведомления Telegram не содержат имён собеседников или текста.
     fun telegram(count: Int, silent: Boolean): Notification = base(MESSAGES)

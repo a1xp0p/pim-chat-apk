@@ -219,11 +219,16 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
                                 requestPermissionForAlias("alerts",invoke,"alertsAllowed")
                                 return@runOnUiThread
                             }
-                            if (alerts.allowed()) ChatService.start(host,args.getString("token"),args.getLong("cursor"))
+                            if (alerts.allowed() || alerts.callsAllowed()) ChatService.start(host,args.getString("token"),args.getLong("cursor"))
                             else if (mode == "enable") notificationSettings(settings)
                         }
                     }
                     "sound" -> notificationSettings(settings)
+                    "calls" -> notificationSettings(settings,ChatAlerts.CALLS)
+                    "fullscreen" -> if (android.os.Build.VERSION.SDK_INT >= 34) {
+                        host.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                            android.net.Uri.parse("package:" + host.packageName)))
+                    }
                     "battery" -> if (!exempt) {
                         try {
                             host.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -237,6 +242,10 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
                 invoke.resolve(JSObject().apply {
                     put("enabled",ChatService.enabled)
                     put("allowed",alerts.allowed())
+                    put("messageBanner",alerts.banners(ChatAlerts.MESSAGES))
+                    put("callBanner",alerts.callsAllowed() && alerts.banners(ChatAlerts.CALLS))
+                    put("fullScreen",alerts.fullScreen())
+                    put("restore",ChatService.canRestore(host))
                     put("audible",alerts.audible())
                     put("battery",exempt)
                 })
@@ -244,11 +253,11 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
         }
     }
 
-    private fun notificationSettings(appSettings: String) {
+    private fun notificationSettings(appSettings: String, channel: String = ChatAlerts.MESSAGES) {
         val intent = Intent(appSettings).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,host.packageName)
         if (host.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
             intent.action = android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
-            intent.putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,ChatAlerts.MESSAGES)
+            intent.putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,channel)
         }
         host.startActivity(intent)
     }

@@ -627,11 +627,19 @@ async function delivery(s,mode) {
     const r = await request("notifications",{mode,token:s.token,cursor:s.cursor});
     if (s !== session) return;
     s.enabled = r.enabled;
-    $("deliveryStatus").textContent = !r.allowed ? "Уведомления запрещены · настроить" :
-      !r.enabled ? "Фоновая доставка выключена" : !r.audible ? "Уведомления без звука" :
+    $("deliveryStatus").textContent = !r.allowed ? "Уведомления о сообщениях запрещены" :
+      !r.enabled ? "Фоновая доставка выключена" : !r.callBanner || !r.fullScreen ? "Настройте входящие звонки" :
+      !r.messageBanner ? "Настройте показ сообщений" : !r.audible ? "Сообщения без звука" :
       !r.battery ? "Доставка включена · настроить батарею" : "Фоновая доставка · со звуком";
     $("toggleDelivery").textContent = r.enabled ? "Отключить" : "Включить";
     $("deliveryBattery").hidden = r.battery;
+    $("deliveryScreen").hidden = !!r.fullScreen;
+    $("deliveryHints").textContent = [
+      !r.messageBanner && "В разделе «Сообщения» включите всплывающие уведомления.",
+      !r.callBanner && "В разделе «Звонки» включите всплывающие уведомления.",
+      !r.fullScreen && "Для показа звонка поверх экрана блокировки разрешите полноэкранные уведомления.",
+      r.enabled && !r.restore && "Для автозапуска после перезагрузки нужен сохранённый вход."
+    ].filter(Boolean).join(" ");
     $("deliveryTest").disabled = !r.allowed;
   } catch (e) {
     if (s === session) $("deliveryStatus").textContent = String(e);
@@ -639,6 +647,8 @@ async function delivery(s,mode) {
 }
 $("toggleDelivery").onclick = () => delivery(session,session?.enabled ? "disable" : "enable");
 $("deliverySound").onclick = () => delivery(session,"sound");
+$("deliveryCalls").onclick = () => delivery(session,"calls");
+$("deliveryScreen").onclick = () => delivery(session,"fullscreen");
 $("deliveryTest").onclick = () => delivery(session,"test");
 $("deliveryBattery").onclick = () => delivery(session,"battery");
 

@@ -35,6 +35,9 @@ class ChatService : Service() {
             private set
         private fun prefs(c: Context) = c.getSharedPreferences("delivery",Context.MODE_PRIVATE)
 
+        fun canRestore(c: Context) = prefs(c).contains("stream") &&
+            c.getSharedPreferences("alerts",0).getBoolean("wanted",true)
+
         fun visibility(foreground: Boolean) {
             visible = foreground
             instance?.apply {
@@ -78,7 +81,7 @@ class ChatService : Service() {
             enabled = false
             if (forget) account = null
             prefs(c).edit().clear().apply()
-            instance?.alerts?.clear()
+            (instance?.alerts ?: ChatAlerts(c)).clear()
             c.stopService(Intent(c,ChatService::class.java))
         }
 
@@ -89,15 +92,21 @@ class ChatService : Service() {
             if (!enabled || token != a.token) return
             if (open != null) a.lastWindowSync = android.os.SystemClock.elapsedRealtime()
             // Входящий вызов может прийти без новых сообщений и без изменения курсора.
-            val calls=reply.optJSONArray("calls")
-            if (!visible || !c.getSystemService(PowerManager::class.java).isInteractive)
-                (instance?.alerts ?: ChatAlerts(c)).incoming(calls!=null && (0 until calls.length()).any { calls.getJSONObject(it).isNull("slot") })
+            val foreground = visible && c.getSystemService(PowerManager::class.java).isInteractive
+            if (!foreground) {
+                val calls = reply.optJSONArray("calls")
+                val invitation = calls?.let { list ->
+                    (0 until list.length()).map { list.getJSONObject(it) }.firstOrNull {
+                        it.isNull("slot") && it.getJSONArray("people").length() < it.getInt("limit")
+                    }
+                }
+                (instance?.alerts ?: ChatAlerts(c)).incoming(invitation?.getString("id"))
+            }
             val end = reply.getLong("cursor")
             val cursor = a.cursor
             if (end <= cursor.after) return
             val rows = reply.getJSONArray("messages")
             val read = reply.getJSONObject("read")
-            val foreground = visible && c.getSystemService(PowerManager::class.java).isInteractive
             var notify = false
             for (i in 0 until rows.length()) {
                 val m = rows.getJSONObject(i)
@@ -136,7 +145,7 @@ class ChatService : Service() {
         if (!started) {
             started = true
             executor.execute {
-                if (intent == null && account == null) restore()
+                if (account == null && canRestore(this)) restore()
                 if (enabled && account != null) poll() else stopSelf()
             }
         }
@@ -149,7 +158,7 @@ class ChatService : Service() {
         try {
             val entry = LoginVault(this).read() ?: return
             synchronized(Companion) {
-                if (account == null && prefs(this).getString("stream",null) == entry.getString("stream")) {
+                if (account == null && canRestore(this) && prefs(this).getString("stream",null) == entry.getString("stream")) {
                     bind(this,entry,"")
                     enabled = true
                 }
@@ -232,7 +241,7 @@ class ChatService : Service() {
         if (instance !== this || !enabled) return
         val a = account ?: return
         power()
-        var delay = 10L
+        var delay = 3L
         try {
             // Если WebView остановился или потерял VPN, служба подхватит опрос
             // даже при видимом окне, например после смены сети.

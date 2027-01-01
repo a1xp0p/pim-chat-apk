@@ -57,6 +57,23 @@ if (!$xml.Contains('.TelegramService')) {
     </application>') | Set-Content "$main/AndroidManifest.xml" -Encoding utf8
 }
 Copy-Item android/*.kt "$main/java/ru/pim/chat/"
+$xml = Get-Content "$main/AndroidManifest.xml" -Raw
+if (!$xml.Contains(".DeliveryReceiver")) {
+    $xml.Replace('<application','<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application').Replace('</application>','<receiver android:name=".DeliveryReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <activity android:name=".IncomingActivity" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity="ru.pim.chat.incoming"
+            android:launchMode="singleTask" android:showWhenLocked="true" android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+    </application>') | Set-Content "$main/AndroidManifest.xml" -Encoding utf8
+}
 Copy-Item android/chat_notice.xml "$main/res/drawable/"
 # Обычный и круглый ярлыки используют одни адаптивные слои, форму задаёт лаунчер.
 $manifest = "$main/AndroidManifest.xml"
