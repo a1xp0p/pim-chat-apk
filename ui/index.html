@@ -5,6 +5,7 @@
 <title>PIM Chat</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="calls.css">
+<script defer src="call-trace.js"></script>
 <script defer src="calls.js"></script>
 <script defer src="app.js"></script>
 <script defer src="assistant.js"></script>
@@ -47,6 +48,13 @@
   <label class="saveLogin"><input id="remember" type="checkbox" checked> <span id="rememberLabel">Запомнить вход и WireGuard</span></label>
   <small>Подключаться автоматически на этом телефоне</small>
   </section>
+<details hidden id="callReport">
+  <summary>Диагностика звонков</summary>
+  <p>Последняя попытка в этом сеансе. Отчёт получит администратор текущего сервера вместе с вашим логином. Время указано в миллисекундах от начала вызова.</p>
+  <pre id="callPreview" style="max-height:30vh;overflow:auto"></pre>
+  <button type="button" id="sendCallReport">Отправить журнал на сервер</button>
+  <p id="callResult" role="status"></p>
+</details>
 <details hidden id="delivery">
   <summary id="deliveryStatus">Фоновые уведомления</summary>
   <p>Для доставки при выключенном экране разрешите фоновую работу без ограничений. Фоновый опрос увеличивает расход батареи.</p>

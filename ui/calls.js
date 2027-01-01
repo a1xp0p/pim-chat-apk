@@ -1,6 +1,6 @@
 // Общее ядро звонков PIM Desktop и Android. Сеанс остаётся в штатном транспорте чата.
 function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) {
- let active=null, incoming=null, enabled=false, owner=null;
+ let lastTrace=null, active=null, incoming=null, enabled=false, owner=null;
  const box=document.createElement('section');
  box.className='pimCall';box.hidden=true;host.append(box);
  box.setAttribute('aria-label','Звонок PIM');
@@ -73,6 +73,8 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
  reset();
  function stop(c){
   if(!c||active!==c)return;
+  if(c.lastStats)c.trace?.stats(c.lastStats);
+  c.trace?.log('Closed');
   active=null;clearTimeout(c.timer);clearInterval(c.clock);c.pc?.close();c.mic?.stop();c.picture?.stop();
   for(const v of grid.querySelectorAll('video,audio'))v.srcObject=null;
   native('stop').catch(()=>{});reset()
@@ -82,7 +84,7 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
   if(!active)reset()
  }
  function close(){
-  enabled=false;owner=null;dismiss();stop(active)
+  enabled=false;owner=null;dismiss();stop(active);lastTrace=null
  }
  async function leave(c){
   stop(c);
@@ -177,6 +179,8 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
  async function connect(c){
   c.pc?.close();grid.replaceChildren();c.tiles.clear();box.classList.remove('pcVideo');c.applied=null;c.previous=new Map();
   const pc=c.pc=new RTCPeerConnection({bundlePolicy:'max-bundle',iceServers:[]});
+  c.lastStats=null;
+  c.trace?.watch(pc);
   c.connectAt=Date.now();
   const room=c.room;
   pc.ontrack=e=>{
@@ -192,14 +196,19 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
    const v=pc.addTransceiver(mine&&c.picture?c.picture:'video',opt);
    if(mine){c.audio=a.sender;c.video=v.sender}
   }
+  c.trace?.log('Offer');
   const offer=await pc.createOffer();
   // Запрашиваем FEC и DTX только для Opus. ICE Lite узнаёт адрес клиента из его проверок.
   offer.sdp=offer.sdp.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1[^\r\n]*)/g,'$1;usedtx=1');
+  c.trace?.log('LocalSDP');
   await pc.setLocalDescription(offer);
   if(active!==c)return;
+  c.trace?.log('SendOffer');
   const answer=await send(c.s,{action:'offer',id:room.id,offer:offer.sdp});
   if(active!==c)return;
-  if(answer.ended){stop(c);return}
+  if(answer.ended){c.trace?.log('Ended');stop(c);return}
+  c.trace?.answer(answer.sdp);
+  c.trace?.log('RemoteSDP');
   await pc.setRemoteDescription(answer);
   if(active!==c)return;
   if(c.picture&&active===c)tile(c,room.slot,c.picture);
@@ -208,6 +217,7 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
  // Резкое снижение и медленное повышение качества защищают речь при колебаниях полосы.
  async function adapt(c){
   const stats=await c.pc.getStats();if(active!==c)return;
+  c.lastStats=stats;
   let loss=0,rtt=0,jitter=0,kbps=0;
   for(const v of stats.values()){
    if(v.type==='candidate-pair'&&v.state==='succeeded'&&v.nominated){
@@ -249,15 +259,25 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
   try{
    const r=await send(c.s,{action:'poll',id:c.room.id,quality:c.quality,muted:!c.mic.enabled,video:!!c.picture&&c.quality>=2,screen:c.kind==='screen'&&c.quality>=2});
    if(active!==c)return;
-   if(r.ended){stop(c);return}
+   if(r.ended){c.trace?.log('Ended');stop(c);return}
    c.last=Date.now();c.room=r;draw(c);
    if(c.pc.connectionState==='connected'){c.connectAt=Date.now();c.retry=0;await adapt(c)}
    else if(Date.now()-c.connectAt>8500){
-    if(++c.retry>3){await leave(c);failed('Не удалось установить медиасвязь. Проверьте UDP и VPN.');return}
+    if(c.trace){
+     try{c.trace.stats(await c.pc.getStats());c.lastStats=null}catch{c.trace.log('NoStats')}
+     if(active!==c)return;
+    }
+    if(++c.retry>3){c.trace?.log('Timeout');await leave(c);failed('Не удалось установить медиасвязь. Проверьте UDP и VPN.');return}
+    c.trace?.log('Retry',c.retry);
     info('Восстанавливаем соединение…');await connect(c)
-   }else if(c.room.answered)info('Соединение…')
+   }else{
+    // Даже при ручном завершении раньше первого повтора нужны счётчики проверок ICE.
+    if(c.trace)try{c.lastStats=await c.pc.getStats()}catch{}
+    if(active===c&&c.room.answered)info('Соединение…')
+   }
   }catch(e){
    if(active!==c)return;
+   c.trace?.log('PollError');c.trace?.error(e);
    if(/AUTH|REVOKED|401|403/.test(String(e))||Date.now()-c.last>20000){stop(c);failed('Соединение завершено');return}
    info('Повтор подключения · '+String(e))
   }
@@ -268,16 +288,20 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
   if(active||owner!==s)return;
   dismiss();reset();box.hidden=false;title(name(s,r?r.from:to));el('.pcType').textContent=video?'Видеозвонок':'Аудиозвонок';info('Проверяем микрофон…');
   const c=active={s,tiles:new Map(),quality:2,auto:2,good:0,retry:0,last:Date.now()};
+  if(mobile)c.trace=lastTrace=callTrace(video,s.endpoint);
+  c.trace?.log('Mic');
   action('end','Завершить',()=>leave(c),'pcEnd');
   try{
    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
    if(active!==c){stream.getTracks().forEach(t=>t.stop());return}
    c.mic=stream.getAudioTracks()[0];
+   c.trace?.log('Service');
    await native('start');
+   c.trace?.log('Join');
    if(active!==c){if(!active)await native('stop');return}
    c.room=await send(s,r?{action:'join',id:r.id}:{action:'start',to,video});
    if(active!==c){if(c.room.id)await leave(c);return}
-   if(c.room.ended){stop(c);return}
+   if(c.room.ended){c.trace?.log('Ended');stop(c);return}
    draw(c);
    function clock(){
     if(!c.room.answered)return;
@@ -308,15 +332,15 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
    c.mode=document.createElement('select');c.mode.setAttribute('aria-label','Качество связи');
    for(const [k,v] of [['Авто',3],['Только голос',1],['Экономия',0]])c.mode.add(new Option(k,v));
    quality.append(c.mode);more.hidden=false;info('Соединение…');
-   if(video)await picture(c,'camera').catch(()=>active===c&&notice('Камера недоступна, продолжим голосом'));
+   if(video)await picture(c,'camera').catch(()=>{c.trace?.log('CameraError');if(active===c)notice('Камера недоступна, продолжим голосом')});
    if(active!==c)return;
    await connect(c);tick(c)
-  }catch(e){if(active===c){void leave(c);failed(e)}}
+  }catch(e){if(active===c){c.trace?.error(e);void leave(c);failed(e)}}
  }
  // В фоне Android сохраняем только голос. Возврат в приложение не включает камеру сам.
  if(mobile)document.addEventListener('visibilitychange',()=>{
   if(document.hidden&&active?.picture)picture(active,null).catch(()=>stop(active))
  });
  window.addEventListener('pagehide',close);
- return {back,update,buttons,close,begin,leave:()=>active&&leave(active),state:()=>active}
+ return {report:()=>lastTrace?.events.slice()||[],back,update,buttons,close,begin,leave:()=>active&&leave(active),state:()=>active}
 }

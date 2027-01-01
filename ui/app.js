@@ -168,6 +168,9 @@ function settings(open) {
   $("back").hidden = open || !current;
   $("settingsHeading").hidden = $("settings").hidden = $("closeSettings").hidden = !open;
   $("workspace").inert = open;
+  $("callReport").hidden = !open || !session;
+  if(!open)$("callReport").open=false;
+  refreshCallReport();
   $("delivery").hidden = !open || !session;
   connectionView();
   if (open) {
@@ -214,6 +217,31 @@ $("show").onchange = () => { $("password").type = $("show").checked ? "text" : "
 // Отказ при входе и отзыв действующего сеанса требуют разных действий.
 // Не добавляем в ошибку тело запроса, пароль и ключ сеанса.
 const calls=pimCalls((s,command)=>session===s?post(s,"call",{command}):Promise.reject("AUTH"),mode=>request("callService",{mode}),document.body,true);
+// Отправляем только снимок, который пользователь видел в настройках.
+let reportSnapshot=[];
+function refreshCallReport(){
+  reportSnapshot=session ? calls.report() : [];
+  $("callPreview").textContent=reportSnapshot.map(([ms,code,n])=>ms+"  "+code+"  "+n).join("\n") || "Пока нет попыток звонка.";
+  $("sendCallReport").disabled=!reportSnapshot.length;
+  $("callResult").textContent="";
+}
+$("callReport").ontoggle=()=>{if($("callReport").open)refreshCallReport()};
+$("sendCallReport").onclick=async()=>{
+  const s=session,events=reportSnapshot;
+  if(!s||!events.length)return;
+  $("sendCallReport").disabled=true;
+  $("callResult").textContent="Отправка…";
+  try{
+    const reply=await post(s,"calllog",{events});
+    if(!reply.received)throw Error();
+    if(session===s&&events===reportSnapshot)$("callResult").textContent="Отчёт принят сервером.";
+  }catch{
+    if(session===s&&events===reportSnapshot){
+      $("callResult").textContent="Не удалось отправить. Проверьте соединение и поддержку диагностики на сервере.";
+      $("sendCallReport").disabled=false;
+    }
+  }
+};
 async function post(s, op, payload = {}) {
   const body = JSON.stringify(op === "login" ? {op, ...payload} : {op, token:s.token, ...payload});
   try {
