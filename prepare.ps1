@@ -26,7 +26,7 @@ if (!$xml.Contains('.WireGuardScanner')) {
 $xml = Get-Content "$main/AndroidManifest.xml" -Raw
 if (!$xml.Contains('ACCESS_NETWORK_STATE')) {
     $xml.Replace('<application','<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <application android:allowBackup="false"').Replace('@mipmap/ic_launcher','@drawable/pim').Replace('android:launchMode=', 'android:windowSoftInputMode="adjustResize" android:launchMode=') | Set-Content "$main/AndroidManifest.xml" -Encoding utf8
+    <application android:allowBackup="false"').Replace('android:launchMode=', 'android:windowSoftInputMode="adjustResize" android:launchMode=') | Set-Content "$main/AndroidManifest.xml" -Encoding utf8
 }
 if (!(Select-String -Quiet -SimpleMatch 'android.permission.RECORD_AUDIO' "$main/AndroidManifest.xml")) {
     (Get-Content "$main/AndroidManifest.xml" -Raw).Replace('<application','<uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -58,7 +58,14 @@ if (!$xml.Contains('.TelegramService')) {
 }
 Copy-Item android/*.kt "$main/java/ru/pim/chat/"
 Copy-Item android/chat_notice.xml "$main/res/drawable/"
+# Обычный и круглый ярлыки используют одни адаптивные слои, форму задаёт лаунчер.
+$manifest = "$main/AndroidManifest.xml"
+$xml = Get-Content $manifest -Raw
+$xml = $xml -replace '@mipmap/ic_launcher(_round)?(?=")|@drawable/pim_round(?=")', '@drawable/pim'
+Set-Content $manifest $xml -Encoding utf8
 Copy-Item android/pim.xml "$main/res/drawable/"
+New-Item -ItemType Directory -Force "$main/res/drawable-xxxhdpi" | Out-Null
+Copy-Item android/pim_background.png,android/pim_foreground.png "$main/res/drawable-xxxhdpi/"
 
 # HTTP нужен API pim-server. ChatLink проверяет выбранный режим и привязывает запрос к сети.
 (Get-Content "$app/build.gradle.kts" -Raw).Replace('["usesCleartextTraffic"] = "false"', '["usesCleartextTraffic"] = "true"') | Set-Content "$app/build.gradle.kts" -Encoding utf8

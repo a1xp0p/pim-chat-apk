@@ -419,6 +419,7 @@ $("exit").onclick = $("forget").onclick = async () => {
 };
 $("back").onclick = () => openChat(null);
 window.pimBack = () => {
+  if (calls.back()) return true;
   if ($("serverTrust")) { $("serverTrust").close(); return true; }
   if ($("tgPanel")) { $("tgPanel").close(); return true; }
   if (!$("settings").hidden) { settings(false); return true; }
@@ -635,6 +636,7 @@ async function sync(s) {
   try {
     const r = await post(s,"sync",{after:s.cursor});
     if (session !== s) return;
+    s.callNames = new Map(Object.entries(r.displayNames||{}));
     calls.update(s,r.calls);
     const extra=await previousMessages(s,r,req=>post(s,"history",req));
     if(session!==s)return;
@@ -651,7 +653,7 @@ async function sync(s) {
       if(current===c)$("title").textContent=name;
       c.read = Math.max(c.read,Number.isInteger(r.read[id]) ? r.read[id] : 0);
     }
-    const names=new Map(Object.entries(r.displayNames||{}));
+    const names=s.callNames;
     for (const id of r.users) if (id !== s.user) add(id,names.get(id)||id,false);
     for (const [id,g] of Object.entries(r.groups)){
       add("@"+id,g.name,true);

@@ -77,6 +77,24 @@ window.__TAURI__ = {core:{invoke:async (name,args) => {
 window.addEventListener("load",async () => {
   const check = (v,msg) => { if (!v) throw Error(msg); };
   try {
+    // Входящий вызов проверяем без звука, микрофона и подключения к серверу.
+    const audioContext=window.AudioContext, host=document.createElement("div");
+    const commands=[], phone=pimCalls(async (_,cmd)=>commands.push(cmd),undefined,host,true);
+    try {
+      window.AudioContext=undefined;
+      const account={user:"alice",callNames:new Map([["bob","Борис Орлов"]])};
+      phone.update(account,[{id:7,from:"bob",to:"alice",slot:null,limit:2,people:[],video:true}]);
+      check(host.querySelector(".pcIncoming strong").textContent==="Борис Орлов","имя звонящего");
+      check(host.querySelectorAll(".pcYes").length===2,"ответ с видео или голосом");
+      check(phone.back() && host.querySelector(".pcMini"),"сворачивание вызова");
+      host.querySelector(".pcFold").click();
+      check(!host.querySelector(".pcMini"),"возврат к вызову");
+      host.querySelector(".pcEnd").click();
+      check(commands[0]?.action==="decline" && host.firstChild.hidden,"отклонение вызова");
+    } finally {
+      window.AudioContext=audioContext;
+      phone.close();
+    }
     // Курсор устройства уже дальше тех сообщений, к которым только что открыли доступ.
     const demo={cursor:500,user:'alice'},groups={team:{changes:[{id:'one',guest:'alice',until:101}]}};
     const page=async ({after,until})=>({cursor:Math.min(after+100,until),messages:[after+1]});
