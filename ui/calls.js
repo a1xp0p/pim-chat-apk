@@ -112,8 +112,9 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
  }
  function buttons(parent,s,to){
   if(!enabled||!s)return;
-  icon(button(parent,'Позвонить',()=>begin(s,to,false)),'phone','Позвонить');
-  icon(button(parent,'Видео',()=>begin(s,to,true)),'video','Видеозвонок')
+  const unavailable=()=>document.getElementById('callUnavailable').showModal();
+  icon(button(parent,'Позвонить',unavailable),'phone','Позвонить');
+  icon(button(parent,'Видео',unavailable),'video','Видеозвонок')
  }
  function media(tag,stream,muted=false){
   const v=document.createElement(tag);v.autoplay=true;v.playsInline=true;v.muted=muted;v.srcObject=stream;
