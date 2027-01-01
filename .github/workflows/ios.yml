@@ -22,6 +22,8 @@ jobs:
           submodules: false
       - name: Build unsigned iPhone app
         run: bash ios/build.sh
+      - name: Smoke test in iPhone Simulator
+        run: bash ios/simulator.sh
       - uses: actions/upload-artifact@v6
         with:
           name: PIM-Chat-iPhone-unsigned
@@ -30,5 +32,3 @@ jobs:
             build/ios/*.sha256
           if-no-files-found: error
           retention-days: 30
-      - name: Smoke test in iPhone Simulator
-        run: bash ios/simulator.sh

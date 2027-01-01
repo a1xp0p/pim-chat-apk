@@ -12,8 +12,9 @@ cp ios/smoke.js "$app/ui/"
 echo '<script src="smoke.js"></script>' >> "$app/ui/index.html"
 xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library -D CI_SMOKE \
   -target "$(uname -m)-apple-ios16.0-simulator" -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker ios/Simulator.entitlements \
   ios/App.swift ios/Server.swift ios/Mock.swift -o "$app/PIMChat"
-codesign --force --sign - "$app"
+codesign --force --sign - --entitlements ios/Simulator.entitlements "$app"
 xcrun simctl install "$device" "$app"
 xcrun simctl launch "$device" ru.pim.chat
 result="$(xcrun simctl get_app_container "$device" ru.pim.chat data)/Documents/result"

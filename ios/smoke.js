@@ -16,15 +16,20 @@ window.addEventListener("load",async()=>{
     $("closeSettings").click();
     $("user").value="alice";
     $("password").value="demo";
-    $("remember").checked=false;
+    $("remember").checked=true;
     $("enter").click();
     await wait(()=>session?.ready && session.chats.size===2);
+    const account = await request("restore");
+    if (account.user !== "alice" || "password" in account) throw Error("Invalid Keychain metadata");
+    const resumed = await request("resumeLogin");
+    if (resumed.token !== "test" || "password" in resumed.account) throw Error("Resume failed");
     $("pimAgent").click();
     await wait(()=>$("agentChat").open && !$("agentSend").disabled);
     $("agentBack").click();
     $("preferences").click();
     $("exit").click();
     await wait(()=>!session && !$("enter").disabled);
+    if ((await request("restore")).user) throw Error("Logout failed");
     await reportSmoke("PASS");
   } catch(e){await reportSmoke(String(e))}
 });
