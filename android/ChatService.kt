@@ -38,6 +38,22 @@ class ChatService : Service() {
         fun canRestore(c: Context) = prefs(c).contains("stream") &&
             c.getSharedPreferences("alerts",0).getBoolean("wanted",true)
 
+        // Привязываем ответ к конкретному приглашению и сеансу. WebView не получает токен.
+        @Synchronized fun callTransport(id: String): (JSONObject) -> JSONObject {
+            val service = requireNotNull(instance)
+            val a = requireNotNull(account)
+            val token = a.token
+            check(enabled && token.isNotEmpty() && ChatAlerts.currentCall() == id)
+            return { command ->
+                check(account?.id == a.id && token == a.token)
+                val action = command.getString("action")
+                require(action in setOf("join","decline","offer","poll","leave"))
+                command.put("id",id)
+                if (action == "poll") command.put("video",false).put("screen",false)
+                service.post(a,JSONObject().put("op","call").put("token",token).put("command",command))
+            }
+        }
+
         fun visibility(foreground: Boolean) {
             visible = foreground
             instance?.apply {

@@ -13,7 +13,7 @@ await p.evaluate(()=>{
  const demo=pimCalls(async()=>commands.push('send'),async mode=>commands.push(mode),document.body,true);
  demo.update(s,[]);demo.buttons(document.querySelector('#callActions'),s,'bob');
 });
-assert.equal(await p.locator('#telegram').count(),0);
+assert.equal(await p.locator('#settings #telegram').count(),1);
 for(const button of await p.locator('#callActions button').all()){
  await button.click();await p.waitForSelector('.pimCall .pcControls button:has-text("Закрыть")');
  await p.click('.pimCall .pcControls button:has-text("Закрыть")');

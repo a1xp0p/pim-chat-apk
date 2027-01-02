@@ -8,12 +8,20 @@
 <script defer src="call-trace.js"></script>
 <script defer src="calls.js"></script>
 <script defer src="app.js"></script>
+<script defer src="telegram-routes.js"></script>
+<script defer src="telegram.js"></script>
+<script defer src="telegram-chats.js"></script>
 <script defer src="assistant.js"></script>
 
 <header>
-  <button id="back" hidden aria-label="Назад">←</button>
-  <div id="heading"><strong id="title">PIM Chat</strong><small id="status">Вход на сервер</small></div>
-  <span id="callActions"></span><button id="gear" aria-label="Настройки" title="Настройки" aria-controls="settings">
+  <button id="back" hidden aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+  <span id="chatAvatar" hidden aria-hidden="true"></span>
+  <div id="heading"><strong id="title">PIM Chat</strong><small id="tgStatus" hidden>Telegram</small><small id="status">Вход на сервер</small></div>
+  <span id="callActions"></span>
+  <button id="members" hidden aria-label="Добавить участника" title="Добавить участника">
+    <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0m3-14v6m-3-3h6"/></svg>
+  </button>
+  <button id="gear" aria-label="Настройки" title="Настройки" aria-controls="settings">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
       <path d="M10 2h4l.6 2.6 2.1 1.2 2.5-.8 2 3.5-2 1.9v3.2l2 1.9-2 3.5-2.5-.8-2.1 1.2L14 22h-4l-.6-2.6-2.1-1.2-2.5.8-2-3.5 2-1.9v-3.2l-2-1.9 2-3.5 2.5.8 2.1-1.2Z"/><circle cx="12" cy="12" r="3.3"/>
     </svg>
@@ -62,6 +70,7 @@
     <button id="toggleDelivery">Включить</button>
     <button id="deliverySound">Сообщения</button>
     <button id="deliveryCalls">Звонки</button>
+    <button id="deliveryMic" hidden>Разрешить микрофон для ответа</button>
     <button id="deliveryScreen" hidden>Разрешить полноэкранные звонки</button>
     <button id="deliveryTest">Проверить звук</button>
     <button id="deliveryBattery">Без ограничений</button>
@@ -70,6 +79,7 @@
 </details>
   <section>
     <h2>Приложение</h2>
+    <button id="telegram">Telegram</button>
     <small id="version"></small>
     <button id="loginUpdate">Проверить обновления</button>
   </section>
@@ -110,19 +120,29 @@
   </nav>
 </div>
 <main id="history" hidden></main>
-<div id="tools" hidden>
-  <button id="members" hidden>+ Участник</button><button id="attach" aria-label="Прикрепить файл"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M21 11 12 20a6 6 0 0 1-8.5-8.5L13 2a4 4 0 0 1 5.7 5.7l-9.5 9.5a2 2 0 0 1-2.8-2.8L15 6"/></svg></button><button id="photo">Фото</button>
-  <button id="voice">🎙 Диктовать</button>
-  <button id="selectedFile" hidden></button>
-</div>
 <footer hidden id="compose">
-  <textarea id="draft" placeholder="Сообщение" rows="2"></textarea>
-  <button id="send" class="primary" aria-label="Отправить">➤</button>
+  <div id="voicePanel">
+    <span id="voiceStatus" role="status" hidden></span>
+    <button id="voice" aria-label="Диктовать" title="Диктовать">
+      <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></svg>
+    </button>
+  </div>
+  <div id="attachments" hidden role="group" aria-label="Прикрепить">
+    <button id="file"><svg viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h6"/></svg>Файл</button>
+    <button id="photo"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m6 21 9-9 6 6"/></svg>Фото</button>
+    <button id="video"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-4v12l-6-4"/></svg>Видео</button>
+  </div>
+  <button id="selectedFile" hidden></button>
+  <div id="messageBox">
+    <button id="attach" aria-label="Прикрепить" aria-controls="attachments" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M21 11 12 20a6 6 0 0 1-8.5-8.5L13 2a4 4 0 0 1 5.7 5.7l-9.5 9.5a2 2 0 0 1-2.8-2.8L15 6"/></svg></button>
+    <textarea id="draft" placeholder="Сообщение" rows="1"></textarea>
+  </div>
+  <button id="send" class="primary" aria-label="Отправить"><svg viewBox="0 0 24 24"><path d="M3 3l19 9-19 9 3-9zM6 12h16"/></svg></button>
 </footer>
 </div>
 </div>
 <dialog id="agentChat" aria-labelledby="agentTitle">
-  <header><button id="agentBack" aria-label="Назад">←</button><div><strong id="agentTitle">PIM</strong><small>ИИ на вашем компьютере</small></div></header>
+  <header><button id="agentBack" aria-label="Назад">←</button><div><strong id="agentTitle">PIM</strong><small>ИИ на вашем компьютере</small></div><button id="agentNew" disabled>+Новый</button></header>
   <main id="agentHistory"></main>
   <small id="agentStatus" role="status"></small>
   <footer><textarea id="agentDraft" rows="2" maxlength="4000" placeholder="Напишите PIM…" aria-label="Сообщение для ИИ"></textarea>

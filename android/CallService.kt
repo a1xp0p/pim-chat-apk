@@ -20,7 +20,7 @@ class CallService : Service() {
     override fun onBind(intent:Intent?)=null
     override fun onCreate(){
         super.onCreate()
-        startForeground(107,ChatAlerts(this).status("Идёт звонок · вернуться в PIM"))
+        startForeground(107,ChatAlerts(this).status("Идёт звонок · вернуться в PIM",IncomingActivity.inCall))
         wake=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"PIM:Call")
         wake.acquire()
         active=true

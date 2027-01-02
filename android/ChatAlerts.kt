@@ -16,7 +16,8 @@ class ChatAlerts(private val context: Context) {
         const val MESSAGES = "pim.messages"
         const val CALLS = "pim.calls"
         private const val CALL_ID = 106
-        private var invitation: String? = null
+        @Volatile private var invitation: String? = null
+        fun currentCall() = invitation?.takeIf { android.os.SystemClock.elapsedRealtime() < ringingUntil }
         @Volatile var ringingUntil = 0L
             private set
         const val SERVICE_ID = 101
@@ -68,7 +69,11 @@ class ChatAlerts(private val context: Context) {
         .setContentTitle("PIM Chat").setSmallIcon(R.drawable.chat_notice)
         .setContentIntent(open).setVisibility(Notification.VISIBILITY_PRIVATE)
 
-    fun status(text: String): Notification = base(STATUS).setContentText(text)
+    private fun callScreen() = PendingIntent.getActivity(context,1,Intent(context,IncomingActivity::class.java),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    fun status(text: String, lockedCall: Boolean = false): Notification = base(STATUS).setContentText(text)
+        .setContentIntent(if (lockedCall) callScreen() else open)
         .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
         .setCategory(Notification.CATEGORY_SERVICE).build()
 
@@ -86,10 +91,10 @@ class ChatAlerts(private val context: Context) {
         if (id != null && id == invitation) return@synchronized
         if (invitation != null || id == null) silence()
         invitation = null
-        if (id == null || !callsAllowed()) return@synchronized
-        val screen = PendingIntent.getActivity(context,1,Intent(context,IncomingActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        if (id == null || !callsAllowed() || IncomingActivity.inCall) return@synchronized
+        val screen = callScreen()
         val notice = base(CALLS).setContentText("Входящий звонок PIM")
+            .setContentIntent(screen)
             .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_CALL)
             .setOngoing(true).setTimeoutAfter(45000)
         if (fullScreen()) notice.setFullScreenIntent(screen,true)

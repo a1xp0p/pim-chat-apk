@@ -49,11 +49,7 @@ header button{width:auto;background:#205351;color:white;border:0;margin:0}
 #directWarning{background:#fff2ca;color:#754213;padding:12px;border-radius:12px}
 .saveLogin{margin-bottom:5px}
 #exit,#forget{color:#982f15}
-#tools{display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px 0;background:white}
-#tools button,article button{font-size:14px;min-height:42px;padding:6px 10px;margin:0;overflow-wrap:anywhere}
-#tools button{width:auto;flex:1}
-#tools #selectedFile{flex-basis:100%;text-align:left;background:#e5f4ef}
-#voice.recording{background:#a13729;color:white}
+article button{font-size:14px;min-height:42px;padding:6px 10px;overflow-wrap:anywhere}
 article button.photo{width:64vw;max-width:100%;padding:0;border:0;background:transparent;overflow:hidden}
 article button.photo.loading{min-height:120px}
 article img{display:block;width:100%;max-height:55vh;object-fit:contain}
@@ -98,12 +94,37 @@ article{width:fit-content;max-width:87%;margin:5px 0;background:white;white-spac
 .mine{margin-left:auto;background:#c9f3dd;border-radius:16px 16px 3px}
 article strong{display:block;font-size:13px;color:#116a59}
 article small{text-align:right;font-size:11px;margin-top:3px}
-#tools{flex-wrap:wrap}
 dialog{max-width:90vw;border:0;border-radius:12px;color:#193537}
 dialog select{width:100%;padding:10px}
 footer{padding:9px 14px}
 textarea{resize:none;margin:0}
-#send{width:50px;margin:0;font-size:20px}
+#back svg,#members svg,#compose svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+header.inChat{gap:4px;padding:10px 6px}
+.inChat #callActions{gap:0}
+#back,#members,#compose button{display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;border:0;border-radius:50%;flex:none}
+#back,#members{background:transparent}
+#chatAvatar{background:#a5ead4;color:#125948;font-weight:600;border-radius:50%;width:38px;text-align:center;line-height:38px;margin-right:4px}
+@media(max-width:350px){#chatAvatar{display:none}}
+#history{padding-bottom:58px}
+#compose{position:relative;background:transparent;display:grid;grid-template-columns:minmax(0,1fr) 50px;align-items:end;gap:8px;padding:6px 10px calc(10px + env(safe-area-inset-bottom,0px))}
+#messageBox,#voice,#send,#voiceStatus{box-shadow:0 2px 6px #103e3d20}
+#messageBox{display:flex;align-items:flex-end;background:white;padding:3px 4px;border-radius:25px}
+#compose #attach{color:#728487}
+#compose #attach[aria-expanded=true]{color:#00875b;background:#e6f7ef}
+#draft{border:0;outline:none;padding:11px 10px 11px 3px;line-height:22px;max-height:min(132px,32vh)}
+#messageBox:focus-within{box-shadow:0 0 0 1px #00875b55}
+#compose #send{width:50px;height:50px;background:#00875b}
+#voicePanel{position:absolute;bottom:calc(100% + 4px);right:13px;display:flex;gap:8px;align-items:center}
+#voiceStatus{background:white;border-radius:18px;padding:6px 12px;font-size:14px}
+#compose #voice{color:#00875b}
+#compose #voice.recording{background:#b33124;color:white}
+#voice.recording svg{display:none}
+#voice.recording::after{content:"";width:15px;height:15px;background:white;border-radius:3px}
+#compose #selectedFile{display:block;grid-column:1/-1;width:100%;height:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;border-radius:14px;padding:0 12px}
+#attachments{position:absolute;bottom:calc(100% + 4px);left:12px;padding:6px;background:white;box-shadow:0 4px 24px #0c362a29;border-radius:19px;max-height:calc(100vh - 160px);overflow:auto}
+#compose #attachments button{display:flex;gap:13px;padding:0 14px;width:158px;height:48px;color:inherit;font-weight:400;border-radius:14px}
+#attachments svg{color:#00875b}
+#back:active,#members:active,#compose button:active{opacity:.65}
 #tgPanel{width:min(94vw,540px);max-width:94vw;max-height:92dvh;overflow:auto}
 #tgPanel .row button{flex:1;overflow-wrap:anywhere}
 #tgPanel input[type=checkbox]{width:22px;height:22px;flex-shrink:0;vertical-align:middle;margin-left:10px}
@@ -121,3 +142,4 @@ header:has(#settingsHeading:not([hidden])) #callActions{display:none}
 #agentChat footer{padding-bottom:calc(9px + env(safe-area-inset-bottom,0px))}
 #agentSend{width:50px;margin:0;font-size:20px}
 #agentDraft{width:0}
+.telegramBadge{width:19px;height:19px;margin-right:6px;vertical-align:-3px}

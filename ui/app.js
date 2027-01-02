@@ -164,9 +164,10 @@ function settings(open) {
   document.querySelector("header").hidden = !open && !!session && !current;
   hidePassword();
   if (open) cancelVoice();
-  $("heading").hidden = $("gear").hidden = open;
+  $("heading").hidden = open;
   $("back").hidden = open || !current;
   $("settingsHeading").hidden = $("settings").hidden = $("closeSettings").hidden = !open;
+  updateChatHeader();
   $("workspace").inert = open;
   $("callReport").hidden = !open || !session;
   if(!open)$("callReport").open=false;
@@ -177,7 +178,7 @@ function settings(open) {
     $("settings").scrollTop = 0;
     $("closeSettings").focus();
   } else {
-    (session && !current ? $("preferences") : $("gear")).focus();
+    $(current ? "back" : session ? "preferences" : "gear").focus();
     markRead();
   }
 }
@@ -366,6 +367,7 @@ function begin(s,result) {
   $("exit").textContent = s.remember ? "Выйти и забыть" : "Выйти";
   $("status").textContent = "Загружаем историю…";
   openChat(null);
+  telegramCount();
   sync(s);
 }
 
@@ -407,6 +409,7 @@ async function autoLogin() {
 $("retryLogin").onclick = autoLogin;
 
 function leave() {
+  toggleAttachments(false);
   $("agentChat").close();
   $("agentHistory").replaceChildren();
   $("agentDraft").value = "";
@@ -418,6 +421,8 @@ function leave() {
   if (s) request("notifications",{mode:"logout"}).catch(()=>{});
   clearTimeout(timer);
   current = null;
+  $("status").hidden=false;
+  $("tgStatus").hidden=true;
   settings(false);
   lockConnection(false);
   $("forget").hidden = $("retryLogin").hidden;
@@ -425,7 +430,7 @@ function leave() {
   photoObserver.disconnect();
   $("history").replaceChildren();
   $("list").replaceChildren();
-  for (const id of ["directory","back","history","compose","exit","tools"]) $(id).hidden = true;
+  for (const id of ["directory","back","history","compose","exit"]) $(id).hidden = true;
   $("network").hidden = true;
   selectList("all");
   $("login").hidden = false;
@@ -451,6 +456,7 @@ $("exit").onclick = $("forget").onclick = async () => {
 $("back").onclick = () => openChat(null);
 window.pimBack = () => {
   if (calls.back()) return true;
+  if (!$("attachments").hidden) { toggleAttachments(false); return true; }
   if ($("agentChat").open) { $("agentChat").close(); return true; }
   if ($("serverTrust")) { $("serverTrust").close(); return true; }
   if ($("tgPanel")) { $("tgPanel").close(); return true; }
@@ -493,19 +499,26 @@ function membershipDialog(s,c,v){
 }
 $("members").onclick=()=>membershipDialog(session,current);
 function openChat(chat) {
+  toggleAttachments(false);
   cancelVoice();
   current = chat;
   $("callActions").replaceChildren();
-  if(chat)calls.buttons($("callActions"),session,chat.id);
+  if(chat && !chat.telegram)calls.buttons($("callActions"),session,chat.id);
   $("title").textContent = chat ? chat.name : "Чаты";
+  $("status").hidden=!!chat?.telegram;
+  $("tgStatus").hidden=!chat?.telegram;
+  $("tgStatus").textContent="Telegram";
+  if(chat?.telegram)telegramBadge($("title"));
   $("directory").hidden = !!chat;
   document.querySelector("header").hidden = !chat && $("settings").hidden;
   if (chat) $("search").blur();
-  $("back").hidden = $("history").hidden = $("compose").hidden = $("tools").hidden = !chat;
+  $("back").hidden = $("history").hidden = $("compose").hidden = !chat;
   $("draft").value = chat?.draft || "";
+  resizeDraft();
   $("send").disabled = !!chat?.sending;
   updateFile();
   render(true);
+  if(chat?.telegram) telegramPoll(chat);
 }
 
 let mode = "all";
@@ -536,8 +549,20 @@ function chatTime(at) {
   return date.toDateString() === today.toDateString() ? "Вчера" : date.toLocaleDateString("ru");
 }
 
+function initials(name) {
+  return name.trim().split(/\s+/).slice(0,2).map(word => [...word][0]).join("").toUpperCase() || "?";
+}
+function updateChatHeader() {
+  const active = !!current && $("settings").hidden;
+  document.querySelector("header").classList.toggle("inChat",active);
+  $("gear").hidden = !!current || !$("settings").hidden;
+  $("chatAvatar").hidden = !active;
+  $("members").hidden = !active || !!current.telegram || !session.membership || (current.group && current.groupInfo?.owner !== session.user);
+  if (active) $("chatAvatar").textContent = initials(current.name);
+}
 function render(force = false) {
   const s = session;
+  updateChatHeader();
   if (!current) {
     const list = $("list");
     list.replaceChildren();
@@ -547,26 +572,26 @@ function render(force = false) {
       const b=element(list,"button",v.from+" приглашает "+v.guest+" с историей · Рассмотреть");
       b.onclick=()=>membershipDialog(s,null,{id,...v});
     }
-    const sorted = [...s.chats.values()].sort((a,b) => contacts ? a.name.localeCompare(b.name,"ru") :
-      (b.last?.seq || 0) - (a.last?.seq || 0));
+    const sorted = [...s.chats.values(), ...(s.telegram?.values() || [])].sort((a,b) => contacts ? a.name.localeCompare(b.name,"ru") :
+      (b.last?.at || 0) - (a.last?.at || 0) || (b.last?.seq || 0) - (a.last?.seq || 0));
     let total = 0;
     for (const chat of sorted) {
-      const n = chat.items.filter(m => m.seq > chat.read && m.from !== s.user).length;
+      const n = chat.telegram ? chat.unread : chat.items.filter(m => m.seq > chat.read && m.from !== s.user).length;
       if (n) total++;
       if ((contacts && chat.group) || (mode === "groups" && !chat.group) ||
-          (mode === "unread" && !n) || (!chat.name.toLowerCase().includes(query)&&(chat.group||!chat.id.toLowerCase().includes(query)))) continue;
+          (mode === "unread" && !n) || (!chat.name.toLowerCase().includes(query)&&(chat.group||chat.telegram||!chat.id.toLowerCase().includes(query)))) continue;
       const row = element(list,"button","");
       row.className = "contact";
-      const initials = chat.name.trim().split(/\s+/).slice(0,2).map(word => [...word][0]).join("").toUpperCase();
-      const avatar = element(row,"i",initials || "?");
+      const avatar = element(row,"i",initials(chat.name));
       avatar.className = chat.group ? "group" : "tone"+(chat.name.length%4);
       avatar.setAttribute("aria-hidden","true");
       const box = element(row,"div","");
-      element(box,"strong",chat.name);
+      const name=element(box,"strong",chat.name);
+      if(chat.telegram)telegramBadge(name);
       const last = chat.last;
       if (!contacts) {
-        const prefix = last?.from === s.user ? "Вы: " : chat.group && last ? last.from + ": " : "";
-        element(box,"small",last ? prefix + (last.text || last.file?.name || last.task?.title || "Файл") : chat.group ? "Группа" : "Начать диалог");
+        const prefix = chat.telegram ? (last?.incoming===false ? "Вы: " : "") : last?.from === s.user ? "Вы: " : chat.group && last ? last.from + ": " : "";
+        element(box,"small",last ? prefix + (last.text || last.file?.name || last.task?.title || "Файл") : chat.telegram ? "Telegram" : chat.group ? "Группа" : "Начать диалог");
         const meta = element(row,"span","");
         if (last?.at) element(meta,"time",chatTime(last.at));
         if (n) {
@@ -582,7 +607,10 @@ function render(force = false) {
       mode === "unread" ? "Нет непрочитанных чатов" : mode === "groups" ? "Пока нет групп" : "Пока нет собеседников");
     return;
   }
-  $("members").hidden=!s.membership||(current.group&&current.groupInfo?.owner!==s.user);
+  if(current.telegram){
+    if(force)telegramHistory(current,true);
+    return;
+  }
   const h = $("history");
   const bottom = force || h.scrollHeight - h.scrollTop - h.clientHeight < 60;
   if (force) {
@@ -605,6 +633,7 @@ function render(force = false) {
 // Не помечаем новые сообщения прочитанными, пока пользователь смотрит старые.
 async function markRead() {
   const c = current, h = $("history"), s = session;
+  if (c?.telegram) return telegramRead(c);
   if (!c?.last || c.read >= c.last.seq || c.reading || document.hidden || !$("settings").hidden ||
       h.scrollHeight - h.scrollTop - h.clientHeight > 30) return;
   const seq = c.last.seq;
@@ -634,7 +663,9 @@ async function delivery(s,mode) {
     $("toggleDelivery").textContent = r.enabled ? "Отключить" : "Включить";
     $("deliveryBattery").hidden = r.battery;
     $("deliveryScreen").hidden = !!r.fullScreen;
+    $("deliveryMic").hidden = r.microphone !== false;
     $("deliveryHints").textContent = [
+      r.microphone === false && "Для ответа без разблокировки заранее разрешите микрофон.",
       !r.messageBanner && "В разделе «Сообщения» включите всплывающие уведомления.",
       !r.callBanner && "В разделе «Звонки» включите всплывающие уведомления.",
       !r.fullScreen && "Для показа звонка поверх экрана блокировки разрешите полноэкранные уведомления.",
@@ -648,6 +679,7 @@ async function delivery(s,mode) {
 $("toggleDelivery").onclick = () => delivery(session,session?.enabled ? "disable" : "enable");
 $("deliverySound").onclick = () => delivery(session,"sound");
 $("deliveryCalls").onclick = () => delivery(session,"calls");
+$("deliveryMic").onclick = () => delivery(session,"microphone");
 $("deliveryScreen").onclick = () => delivery(session,"fullscreen");
 $("deliveryTest").onclick = () => delivery(session,"test");
 $("deliveryBattery").onclick = () => delivery(session,"battery");
@@ -771,14 +803,25 @@ function updateFile() {
   const file = current?.file;
   $("selectedFile").hidden = !file;
   $("selectedFile").textContent = file ? "× " + file.name : "";
-  for (const id of ["attach","photo","selectedFile"]) $(id).disabled = !!current?.sending;
+  $("attach").disabled = !!current?.sending || !!speech;
+  $("selectedFile").disabled = !!current?.sending;
+  if ($("attach").disabled) toggleAttachments(false);
 }
-async function pickFile(image) {
+function toggleAttachments(open) {
+  $("attachments").hidden = !open;
+  $("attach").setAttribute("aria-expanded",String(open));
+}
+$("attach").onclick = () => toggleAttachments($("attachments").hidden);
+document.addEventListener("pointerdown",e=>{
+  if (!$("attachments").hidden && !e.target.closest("#attachments,#attach")) toggleAttachments(false);
+});
+async function pickFile(kind) {
+  toggleAttachments(false);
   const c=current;
   if (!c || c.sending) return;
   error();
   try {
-    const file = await request("pickChat",{image});
+    const file = await request("pickChat",{image:kind==="photo",video:kind==="video"});
     if (!file.id) return;
     if (current!==c || c.sending) return await request("discardChat",{id:file.id});
     if (c.file) request("discardChat",{id:c.file.id}).catch(()=>{});
@@ -787,8 +830,7 @@ async function pickFile(image) {
     updateFile();
   } catch(e) { error(e); }
 }
-$("attach").onclick = ()=>pickFile(false);
-$("photo").onclick = ()=>pickFile(true);
+for (const kind of ["file","photo","video"]) $(kind).onclick=()=>pickFile(kind);
 $("selectedFile").onclick = ()=>{
   if (!current?.file || current.sending) return;
   request("discardChat",{id:current.file.id}).catch(()=>{});
@@ -860,31 +902,39 @@ function fileActions(s,m,bubble) {
 
 // Результат позднего распознавания не должен попасть в другую переписку.
 let speech=null;
+function voiceState(text,recording=false) {
+  $("voiceStatus").hidden=!text;
+  $("voiceStatus").textContent=text;
+  $("voice").classList.toggle("recording",recording);
+  $("voice").title=recording ? "Остановить диктовку" : text || "Диктовать";
+  $("voice").setAttribute("aria-label",$("voice").title);
+  $("voice").disabled=!!text && !recording;
+  $("attach").disabled=!!text || !!current?.sending;
+  toggleAttachments(false);
+}
 function cancelVoice() {
   if (!speech) return;
   clearInterval(speech.timer);
   if (speech.recording) request("cancelAudio").catch(()=>{});
   speech=null;
-  $("voice").textContent="🎙 Диктовать";
-  $("voice").classList.remove("recording");
+  voiceState("");
 }
 $("voice").onclick=async()=>{
   if (!current) return;
   error();
   if (!speech) {
     const job=speech={chat:current};
-    $("voice").textContent="Микрофон…";
+    voiceState("Микрофон…");
     try {
       await request("startAudio");
       if (speech!==job || current!==job.chat) return await request("cancelAudio");
       job.recording=true;
-      $("voice").classList.add("recording");
-      $("voice").textContent="Стоп · 60";
+      voiceState("Диктовка · 60 с",true);
       const start=Date.now();
       job.timer=setInterval(()=>{
         const seconds=60-Math.floor((Date.now()-start)/1000);
         if (seconds<=0) $("voice").click();
-        else $("voice").textContent="Стоп · "+seconds;
+        else $("voiceStatus").textContent="Диктовка · "+seconds+" с";
       },500);
     } catch(e) { if (speech===job) { cancelVoice(); error(e); } }
     return;
@@ -893,7 +943,7 @@ $("voice").onclick=async()=>{
   if (!job.recording) return;
   job.recording=false;
   clearInterval(job.timer);
-  $("voice").textContent="Распознаю…";
+  voiceState("Распознаю…");
   try {
     const text=(await request("transcribe")).trim();
     if (speech!==job || current!==job.chat) return;
@@ -907,7 +957,14 @@ $("voice").onclick=async()=>{
   } catch(e) { if (speech===job) error(e); }
   finally { if (speech===job) cancelVoice(); }
 };
-$("draft").oninput = () => { current.draft = $("draft").value; };
+function resizeDraft() {
+  const field=$("draft"), h=$("history");
+  const bottom=h.scrollHeight-h.scrollTop-h.clientHeight<30;
+  field.style.height="auto";
+  field.style.height=field.scrollHeight+"px";
+  if (bottom) h.scrollTop=h.scrollHeight;
+}
+$("draft").oninput = () => { current.draft = $("draft").value; resizeDraft(); };
 // В старых WebView randomUUID недоступен. Формируем UUID v4 из системных случайных байтов.
 function messageId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -918,6 +975,7 @@ function messageId() {
 $("send").onclick = async () => {
   const c = current, s = session, text = c.draft || "", file = c.file;
   if (speech || (!text.trim() && !file) || c.sending) return;
+  if (c.telegram) return telegramSend(c,text,file);
   if (new TextEncoder().encode(text).length > 32768) return error("Сообщение длиннее 32 КБ");
   // При потере ответа повторяем тот же UUID, сервер устранит дубль.
   if (c.retry?.text !== text) c.retry = {id:messageId(),to:c.id,text,pickedId:file?.id};
@@ -930,7 +988,7 @@ $("send").onclick = async () => {
     c.file = null;
     c.retry = null;
     if (c.draft === text) c.draft = "";
-    if (current === c) $("draft").value = c.draft || "";
+    if (current === c) { $("draft").value = c.draft || ""; resizeDraft(); }
     sync(s);
   } catch (e) { if (session === s) error(e); }
   finally {
@@ -939,6 +997,7 @@ $("send").onclick = async () => {
   }
 };
 document.onkeydown = e => {
+  if (e.key==="Escape" && !$("attachments").hidden) { toggleAttachments(false); $("attach").focus(); return; }
   if ($("agentChat").open) {
     if (e.key === "Enter" && e.ctrlKey && !e.isComposing) { e.preventDefault(); $("agentSend").click(); }
     return;

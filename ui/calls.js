@@ -1,5 +1,5 @@
 // Общее ядро звонков PIM Desktop и Android. Сеанс остаётся в штатном транспорте чата.
-function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) {
+function pimCalls(send, native = async()=>{}, host=document.body, mobile=false, audioOnly=false) {
  let lastTrace=null, active=null, incoming=null, enabled=false, owner=null;
  const box=document.createElement('section');
  box.className='pimCall';box.hidden=true;host.append(box);
@@ -202,7 +202,7 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
    if(active!==c||pc!==c.pc)return;
    const slot=Math.floor(Number(e.transceiver.mid)/2);
    if(e.track.kind==='audio')grid.append(media('audio',new MediaStream([e.track])));
-   else tile(c,slot,e.track)
+   else if(!audioOnly)tile(c,slot,e.track)
   };
   // Одинаковая нумерация дорожек у всех участников исключает пересогласование при входе.
   for(let i=0;i<room.limit;i++){
@@ -350,6 +350,7 @@ function pimCalls(send, native = async()=>{}, host=document.body, mobile=false) 
    }
    c.mode=document.createElement('select');c.mode.setAttribute('aria-label','Качество связи');
    for(const [k,v] of [['Авто',3],['Только голос',1],['Экономия',0]])c.mode.add(new Option(k,v));
+   if(audioOnly)c.mode.value='1';
    quality.append(c.mode);more.hidden=false;info('Соединение…');
    if(video)await picture(c,'camera').catch(()=>{c.trace?.log('CameraError');if(active===c)notice('Камера недоступна, продолжим голосом')});
    if(active!==c)return;

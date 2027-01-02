@@ -57,6 +57,9 @@ if (!$xml.Contains('.TelegramService')) {
     </application>') | Set-Content "$main/AndroidManifest.xml" -Encoding utf8
 }
 Copy-Item android/*.kt "$main/java/ru/pim/chat/"
+New-Item -ItemType Directory -Force "$main/res/raw" | Out-Null
+Copy-Item ui/calls.js "$main/res/raw/calls.js"
+Copy-Item android/locked_call.js "$main/res/raw/locked_call.js"
 $xml = Get-Content "$main/AndroidManifest.xml" -Raw
 if (!$xml.Contains(".DeliveryReceiver")) {
     $xml.Replace('<application','<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -71,12 +74,16 @@ if (!$xml.Contains(".DeliveryReceiver")) {
         <activity android:name=".IncomingActivity" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity="ru.pim.chat.incoming"
             android:launchMode="singleTask" android:showWhenLocked="true" android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode"
             android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>') | Set-Content "$main/AndroidManifest.xml" -Encoding utf8
 }
 Copy-Item android/chat_notice.xml "$main/res/drawable/"
 # Обычный и круглый ярлыки используют одни адаптивные слои, форму задаёт лаунчер.
 $manifest = "$main/AndroidManifest.xml"
+if (!(Select-String -Quiet -SimpleMatch 'android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode"' $manifest)) {
+    (Get-Content $manifest -Raw).Replace('android:name=".IncomingActivity"', 'android:name=".IncomingActivity" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode"') | Set-Content $manifest -Encoding utf8
+}
 $xml = Get-Content $manifest -Raw
 $xml = $xml -replace '@mipmap/ic_launcher(_round)?(?=")|@drawable/pim_round(?=")', '@drawable/pim'
 Set-Content $manifest $xml -Encoding utf8

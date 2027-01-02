@@ -28,12 +28,15 @@ import java.util.concurrent.Executors
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "mic"),
     Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "alerts")])
 class PimPlugin(private val host: Activity) : Plugin(host) {
-    // Вызовы с заблокированного экрана только открывают окно. Доступ к микрофону после ответа.
     @Command
     fun callService(invoke:Invoke) {
         try {
             val service=Intent(host,CallService::class.java)
             val mode=invoke.getArgs().getString("mode")
+            if (IncomingActivity.inCall) {
+                if (mode == "stop") return invoke.resolve(JSObject())
+                error("Звонок уже идёт")
+            }
             if(mode=="speaker" || mode=="normal"){
                 val audio=host.getSystemService(android.media.AudioManager::class.java)
                 if(android.os.Build.VERSION.SDK_INT>=31){
@@ -194,7 +197,12 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
     // Запрашиваем разрешение один раз после загрузки истории. После отказа
     // повторный запрос возможен только по явной команде пользователя.
     @Command
-    fun notifications(invoke: Invoke) {
+    fun notifications(invoke: Invoke) = notificationOptions(invoke,false)
+
+    @PermissionCallback
+    fun callMicResult(invoke: Invoke) = notificationOptions(invoke,true)
+
+    private fun notificationOptions(invoke: Invoke, micResult: Boolean) {
         host.runOnUiThread {
             try {
                 val args = invoke.getArgs()
@@ -224,6 +232,10 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
                         }
                     }
                     "sound" -> notificationSettings(settings)
+                    "microphone" -> if (!micResult && host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissionForAlias("mic",invoke,"callMicResult")
+                        return@runOnUiThread
+                    }
                     "calls" -> notificationSettings(settings,ChatAlerts.CALLS)
                     "fullscreen" -> if (android.os.Build.VERSION.SDK_INT >= 34) {
                         host.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
@@ -241,6 +253,7 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
                 }
                 invoke.resolve(JSObject().apply {
                     put("enabled",ChatService.enabled)
+                    put("microphone",host.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
                     put("allowed",alerts.allowed())
                     put("messageBanner",alerts.banners(ChatAlerts.MESSAGES))
                     put("callBanner",alerts.callsAllowed() && alerts.banners(ChatAlerts.CALLS))
@@ -484,7 +497,12 @@ class PimPlugin(private val host: Activity) : Plugin(host) {
     @Command
     fun pickChat(invoke: Invoke) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            type = if (invoke.getArgs().optBoolean("image")) "image/*" else "*/*"
+            val args = invoke.getArgs()
+            type = when {
+                args.optBoolean("video") -> "video/*"
+                args.optBoolean("image") -> "image/*"
+                else -> "*/*"
+            }
             addCategory(Intent.CATEGORY_OPENABLE)
         }
         startActivityForResult(invoke,intent,"chatPicked")

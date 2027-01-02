@@ -19,7 +19,7 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onDestroy(){
-        stopService(android.content.Intent(this,CallService::class.java))
+        if (!IncomingActivity.inCall) stopService(android.content.Intent(this,CallService::class.java))
         super.onDestroy()
     }
     override fun onPause() {

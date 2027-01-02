@@ -7,9 +7,11 @@ async function telegramCount(){
  tgCounting=true;
  try{
   const cfg=await request("telegram",{op:"settings"});
-  if(!cfg.owner||!cfg.receive?.length){$("telegram").textContent="Telegram";return}
+  if($("tgPanel"))return;
+  if(!cfg.owner||!cfg.receive?.length){window.telegramDirectory?.(cfg,[]);$("telegram").textContent="Telegram";return}
   const {dialogs}=await request("telegram",{op:"dialogs"});
   if(!dialogs||$("tgPanel"))return;
+  window.telegramDirectory?.(cfg,dialogs);
   const ids=new Set(cfg.receive);
   const n=dialogs.reduce((n,d)=>n+(ids.has(d.peer)?d.unread||0:0),0);
   $("telegram").textContent=n?"Telegram · "+n:"Telegram"
@@ -17,7 +19,7 @@ async function telegramCount(){
  finally{tgCounting=false}
 }
 setTimeout(telegramCount,3500);
-setInterval(telegramCount,60000);
+setInterval(telegramCount,30000);
 document.addEventListener("visibilitychange",telegramCount);
 // Переписка Telegram не передаётся серверу PIM и не зависит от входа в PIM Chat.
 $("telegram").onclick=()=>{
@@ -72,7 +74,7 @@ $("telegram").onclick=()=>{
   }
   if(cfg.configured)button(view,"Отключить аккаунт",async()=>{
    clear();element(view,"p","Завершить сеанс Telegram на телефоне и удалить сохранённые ключи?");
-   button(view,"Отмена",settings);button(view,"Завершить сеанс",async()=>{await call("forget");counter(0);await settings()})
+   button(view,"Отмена",settings);button(view,"Завершить сеанс",async()=>{await call("forget");window.telegramDirectory?.({},[]);counter(0);await settings()})
   })
  }
  async function login(reply){
@@ -94,6 +96,7 @@ $("telegram").onclick=()=>{
   element(view,"p","Отметьте нужные чаты. Список сохраняется на телефоне автоматически.");
   const list=element(view,"div","");
   function draw(){
+   window.telegramDirectory?.({...cfg,receive:[...selected]},dialogs);
    counter(dialogs.reduce((n,d)=>n+(selected.has(d.peer)?d.unread||0:0),0));
    list.replaceChildren();
    for(const chat of dialogs){
@@ -104,7 +107,7 @@ $("telegram").onclick=()=>{
      const next=new Set(selected);check.checked?next.add(chat.peer):next.delete(chat.peer);
      try{await call("filter",{receive:[...next]});check.checked?selected.add(chat.peer):selected.delete(chat.peer)}finally{draw()}
     });
-    const b=button(row,chat.name+" · "+chat.kind+(check.checked&&chat.unread?" · "+chat.unread:""),()=>historyView(chat));b.disabled=!check.checked
+    const b=button(row,chat.name+" · "+chat.kind+(check.checked&&chat.unread?" · "+chat.unread:""),()=>{if(!window.telegramOpen?.(chat.peer))return historyView(chat)});b.disabled=!check.checked
    }
   }
   filter.oninput=kind.onchange=draw;draw();

@@ -131,7 +131,7 @@ impl Account {
         })
     }
     // Получаем только каталог. Чтение истории требует отдельного запроса для выбранного peer.
-    async fn dialogs(&mut self) -> Result<Value> {
+    async fn dialogs(&mut self, selected: &[Value]) -> Result<Value> {
         let mut it = self.client.iter_dialogs();
         let mut rows = vec![];
         let mut peers = HashMap::new();
@@ -153,7 +153,15 @@ impl Account {
                 _ => (0, 0, 0),
             };
             self.read.insert(id.clone(), read);
-            rows.push(json!({"peer":id,"name":p.name().unwrap_or(&id),"kind":kind,"unread":unread,"read":read,"top":top,"incoming":d.last_message.as_ref().is_some_and(|m|!m.outgoing())}));
+            let last = d.last_message.as_ref();
+            let preview = last.filter(|_| selected.iter().any(|peer| peer == &id));
+            rows.push(json!({
+                "peer":id,"name":p.name().unwrap_or(&id),"kind":kind,
+                "unread":unread,"read":read,"top":top,
+                "incoming":last.is_some_and(|m| !m.outgoing()),
+                "at":last.map(|m| m.date().as_second()),
+                "preview":preview.map(|m| m.text().chars().take(160).collect::<String>())
+            }));
             peers.insert(id, reference);
         }
         self.peers = peers;
@@ -240,11 +248,12 @@ impl Account {
             return Ok(json!({"stage":READY,"owner":self.owner,"proxy":cfg["proxy"]}));
         }
         if op == "dialogs" {
-            return self.dialogs().await;
+            let selected = cfg["receive"].as_array().map(Vec::as_slice).unwrap_or_default();
+            return self.dialogs(selected).await;
         }
         let id = field(r, "peer");
         if !self.peers.contains_key(id) {
-            self.dialogs().await?;
+            self.dialogs(&[]).await?;
         }
         let peer = *self
             .peers
@@ -275,7 +284,7 @@ impl Account {
                     } else {
                         m.text()
                     };
-                    rows.push(json!({"peer":id,"remote":m.id().to_string(),"body":body,"incoming":!m.outgoing(),"unread":!m.outgoing()&&m.id()>self.read.get(id).copied().unwrap_or_default(),"file":files::info(m.media().as_ref()),"at":m.date().as_second()}))
+                    rows.push(json!({"peer":id,"remote":m.id().to_string(),"sender":m.sender().and_then(|p| p.name()),"body":body,"incoming":!m.outgoing(),"unread":!m.outgoing()&&m.id()>self.read.get(id).copied().unwrap_or_default(),"file":files::info(m.media().as_ref()),"at":m.date().as_second()}))
                 }
                 rows.reverse();
                 Ok(json!({"rows":rows}))
